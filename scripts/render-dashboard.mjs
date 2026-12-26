@@ -1286,8 +1286,8 @@ function renderDashboardHtml() {
             </label>
 
             <label class="field">
-              Concurrency (kosong = auto)
-              <input id="concurrency" name="concurrency" type="number" min="1" max="64" placeholder="auto" />
+              Concurrency (disarankan 2–3 utk 3D)
+              <input id="concurrency" name="concurrency" type="number" min="1" max="64" value="2" placeholder="2" />
             </label>
 
             <label class="field">

@@ -14,6 +14,7 @@ if (process.platform === 'win32') {
   Config.setChromiumOpenGlRenderer('angle-egl');
   Config.setChromiumFlags({
     'ignore-gpu-blocklist': true,
+    'disable-dev-shm-usage': true,
   });
 }
 Config.setVideoImageFormat('jpeg');
