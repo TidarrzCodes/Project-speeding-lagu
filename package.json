@@ -8,6 +8,7 @@
     "studio": "remotion studio",
     "build": "remotion bundle",
     "render": "remotion render JakartaHariIni out/jakarta-hari-ini.mp4",
+    "dashboard": "node scripts/render-dashboard.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

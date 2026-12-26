@@ -1,14 +1,21 @@
 import { Config } from '@remotion/cli/config';
 
 /**
- * Remotion rendering configuration tuned for Three.js / WebGL 9:16 60 fps output
- * using hardware GPU acceleration (ANGLE D3D11 on NVIDIA GeForce RTX 3050).
+ * Remotion rendering configuration tuned for Three.js / WebGL 9:16 60 fps output.
+ * Auto-selects ANGLE D3D11 on Windows and ANGLE EGL on Linux GPU servers.
  */
-Config.setChromiumOpenGlRenderer('angle');
-Config.setChromiumFlags({
-  'use-angle': 'd3d11',
-  'ignore-gpu-blocklist': true,
-});
+if (process.platform === 'win32') {
+  Config.setChromiumOpenGlRenderer('angle');
+  Config.setChromiumFlags({
+    'use-angle': 'd3d11',
+    'ignore-gpu-blocklist': true,
+  });
+} else {
+  Config.setChromiumOpenGlRenderer('angle-egl');
+  Config.setChromiumFlags({
+    'ignore-gpu-blocklist': true,
+  });
+}
 Config.setVideoImageFormat('jpeg');
 Config.setJpegQuality(92);
 Config.setCodec('h264');
