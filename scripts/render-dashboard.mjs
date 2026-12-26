@@ -1690,7 +1690,7 @@ function renderDashboardHtml() {
         const res = await fetch('/api/gpu-check?gl=' + encodeURIComponent(gl));
         const data = await res.json();
         appendLogLine({ ts: Date.now(), stream: 'system', text: '$ ' + data.command });
-        for (const line of (data.output || '(no output)').split(/\r?\n/)) {
+        for (const line of (data.output || '(no output)').split(/\\r?\\n/)) {
           appendLogLine({ ts: Date.now(), stream: 'stdout', text: line });
         }
         showToast('Cek GPU selesai — lihat log di kiri');
