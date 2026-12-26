@@ -393,7 +393,7 @@ function startBundleJob() {
 function runGpuCheck(gl) {
   return new Promise((resolve) => {
     const { cmd, prefixArgs } = resolveRemotionBinary();
-    const args = ['gpu'];
+    const args = ['gpu', '--chrome-mode=chrome-for-testing'];
     if (gl && gl !== 'auto' && ['angle', 'angle-egl', 'egl', 'vulkan', 'swangle', 'swiftshader'].includes(gl)) {
       args.push(`--gl=${gl}`);
     }
@@ -410,7 +410,7 @@ function runGpuCheck(gl) {
       } catch {
         // ignore
       }
-    }, 20000);
+    }, 120000);
 
     child.stdout.on('data', (c) => {
       out += stripAnsi(c.toString('utf8'));

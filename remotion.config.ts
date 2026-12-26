@@ -11,6 +11,7 @@ if (process.platform === 'win32') {
     'ignore-gpu-blocklist': true,
   });
 } else {
+  Config.setChromeMode('chrome-for-testing');
   Config.setChromiumOpenGlRenderer('angle-egl');
   Config.setChromiumFlags({
     'ignore-gpu-blocklist': true,
