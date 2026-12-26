@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const OUT_DIR = path.resolve(ROOT_DIR, 'out');
+const BUILD_DIR = path.resolve(ROOT_DIR, 'build');
 const STATE_DIR = path.resolve(ROOT_DIR, '.remotion');
 const HISTORY_FILE = path.join(STATE_DIR, 'dashboard-history.json');
 const PORT = Number(process.env.PORT || 8080);
@@ -316,6 +317,118 @@ function resolveRemotionBinary() {
   };
 }
 
+function getBundleInfo() {
+  try {
+    const indexHtml = path.join(BUILD_DIR, 'index.html');
+    const stat = fs.statSync(indexHtml);
+    return {
+      exists: true,
+      mtimeIso: stat.mtime.toISOString(),
+    };
+  } catch {
+    return { exists: false, mtimeIso: null };
+  }
+}
+
+function startBundleJob() {
+  if (activeChild && activeJob && activeJob.status === 'running') {
+    return { error: 'Proses lain sedang berjalan. Hentikan dulu.', status: 409 };
+  }
+
+  const { cmd, prefixArgs } = resolveRemotionBinary();
+  const args = ['bundle', '--out-dir', 'build'];
+  const fullArgs = [...prefixArgs, ...args];
+
+  const job = {
+    id: `bundle_${Date.now()}`,
+    compositionId: 'BUNDLE',
+    outputFile: 'build/',
+    command: `remotion ${args.join(' ')}`,
+    status: 'running',
+    phase: 'Bundling',
+    phaseDetail: 'Membuat cached bundle di build/ (100% CPU, GPU idle saat bundling)',
+    progress: 0,
+    currentFrame: 0,
+    totalFrames: 0,
+    renderFps: 0,
+    etaSec: null,
+    startedAt: Date.now(),
+    renderStartedAt: null,
+    finishedAt: null,
+    exitCode: null,
+    logs: [],
+  };
+
+  activeJob = job;
+  const child = spawn(cmd, fullArgs, {
+    cwd: ROOT_DIR,
+    env: { ...process.env, FORCE_COLOR: '0' },
+    shell: process.platform === 'win32',
+  });
+  activeChild = child;
+
+  appendJobLog(job, `$ ${job.command}`, 'system');
+  child.stdout.on('data', (c) => appendJobLog(job, c.toString('utf8'), 'stdout'));
+  child.stderr.on('data', (c) => appendJobLog(job, c.toString('utf8'), 'stderr'));
+  child.on('error', (err) => appendJobLog(job, `Process error: ${err.message}`, 'stderr'));
+  child.on('close', (code) => {
+    activeChild = null;
+    job.finishedAt = Date.now();
+    job.exitCode = code;
+    job.status = code === 0 ? 'completed' : 'failed';
+    job.phase = code === 0 ? 'Bundle Ready' : 'Bundle Failed';
+    job.progress = code === 0 ? 100 : job.progress;
+    appendJobLog(
+      job,
+      code === 0 ? 'Bundle selesai disimpan di build/. Render berikutnya akan jauh lebih cepat.' : `Bundle gagal (exit ${code}).`,
+      code === 0 ? 'system' : 'stderr',
+    );
+    broadcast('job', getPublicJob(job));
+    broadcast('bundle', getBundleInfo());
+  });
+
+  return { job: getPublicJob(job), status: 200 };
+}
+
+function runGpuCheck(gl) {
+  return new Promise((resolve) => {
+    const { cmd, prefixArgs } = resolveRemotionBinary();
+    const args = ['gpu'];
+    if (gl && gl !== 'auto' && ['angle', 'angle-egl', 'egl', 'vulkan', 'swangle', 'swiftshader'].includes(gl)) {
+      args.push(`--gl=${gl}`);
+    }
+    const child = spawn(cmd, [...prefixArgs, ...args], {
+      cwd: ROOT_DIR,
+      env: { ...process.env, FORCE_COLOR: '0' },
+      shell: process.platform === 'win32',
+    });
+
+    let out = '';
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    }, 20000);
+
+    child.stdout.on('data', (c) => {
+      out += stripAnsi(c.toString('utf8'));
+    });
+    child.stderr.on('data', (c) => {
+      out += stripAnsi(c.toString('utf8'));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ exitCode: code, command: `remotion ${args.join(' ')}`, output: out.trim() });
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ exitCode: -1, command: `remotion ${args.join(' ')}`, output: err.message });
+    });
+  });
+}
+
 function startRenderJob(body) {
   if (activeChild && activeJob && activeJob.status === 'running') {
     return { error: 'Render sedang berjalan. Hentikan dulu sebelum memulai render baru.', status: 409 };
@@ -332,7 +445,10 @@ function startRenderJob(body) {
   }
 
   const outputRel = path.join('out', outputFile);
-  const args = ['render', compositionId, outputRel];
+  const useCachedBundle = Boolean(body.useCachedBundle) && getBundleInfo().exists;
+  const args = useCachedBundle
+    ? ['render', 'build', compositionId, outputRel]
+    : ['render', compositionId, outputRel];
 
   const codec = String(body.codec || 'h264').trim();
   if (['h264', 'h265', 'vp8', 'vp9', 'prores', 'gif'].includes(codec)) {
@@ -1183,11 +1299,18 @@ function renderDashboardHtml() {
               Frame Range (opsional)
               <input id="frameRange" name="frameRange" placeholder="contoh: 0-300" />
             </label>
+
+            <label class="field form-full" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:var(--text);">
+              <input id="useCachedBundle" name="useCachedBundle" type="checkbox" style="width:auto;" />
+              <span>Pakai Cached Bundle (<code>build/</code>) — skip bundling</span>
+              <span id="bundleStatus" style="margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);">Belum ada</span>
+            </label>
           </div>
 
           <div class="btn-row">
             <button type="submit" class="btn-primary" id="startBtn">Mulai Render</button>
-            <button type="button" id="refreshBtn">Segarkan Daftar File</button>
+            <button type="button" id="buildBundleBtn">Build Bundle Sekali</button>
+            <button type="button" id="gpuCheckBtn">Cek GPU Chromium</button>
           </div>
         </form>
       </div>
@@ -1259,7 +1382,10 @@ function renderDashboardHtml() {
       compositionId: document.getElementById('compositionId'),
       outputFile: document.getElementById('outputFile'),
       startBtn: document.getElementById('startBtn'),
-      refreshBtn: document.getElementById('refreshBtn'),
+      buildBundleBtn: document.getElementById('buildBundleBtn'),
+      gpuCheckBtn: document.getElementById('gpuCheckBtn'),
+      useCachedBundle: document.getElementById('useCachedBundle'),
+      bundleStatus: document.getElementById('bundleStatus'),
       refreshFilesBtn: document.getElementById('refreshFilesBtn'),
       fileCount: document.getElementById('fileCount'),
       filesGrid: document.getElementById('filesGrid'),
@@ -1463,10 +1589,25 @@ function renderDashboardHtml() {
       renderJob(data.activeJob);
       renderFiles(data.files || []);
       renderHistory(data.history || []);
+      renderBundle(data.bundle);
 
       els.logBox.innerHTML = '';
       for (const entry of data.logs || []) {
         appendLogLine(entry);
+      }
+    }
+
+    function renderBundle(b) {
+      if (b && b.exists) {
+        els.bundleStatus.textContent = 'Siap (' + new Date(b.mtimeIso).toLocaleTimeString('id-ID', { hour12: false }) + ')';
+        els.bundleStatus.style.color = 'var(--ok)';
+        els.useCachedBundle.disabled = false;
+        els.useCachedBundle.checked = true;
+      } else {
+        els.bundleStatus.textContent = 'Belum ada (klik Build Bundle)';
+        els.bundleStatus.style.color = 'var(--muted)';
+        els.useCachedBundle.checked = false;
+        els.useCachedBundle.disabled = true;
       }
     }
 
@@ -1479,6 +1620,7 @@ function renderDashboardHtml() {
       e.preventDefault();
       const formData = new FormData(els.renderForm);
       const payload = Object.fromEntries(formData.entries());
+      payload.useCachedBundle = els.useCachedBundle.checked;
 
       els.startBtn.disabled = true;
       try {
@@ -1521,8 +1663,41 @@ function renderDashboardHtml() {
       showToast('Daftar file diperbarui');
     }
 
-    els.refreshBtn.addEventListener('click', refreshFiles);
     els.refreshFilesBtn.addEventListener('click', refreshFiles);
+
+    els.buildBundleBtn.addEventListener('click', async () => {
+      els.buildBundleBtn.disabled = true;
+      try {
+        const res = await fetch('/api/bundle/start', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || 'Gagal mulai bundling');
+        } else {
+          els.logBox.innerHTML = '';
+          renderJob(data.job);
+          showToast('Build bundle dimulai...');
+        }
+      } finally {
+        els.buildBundleBtn.disabled = false;
+      }
+    });
+
+    els.gpuCheckBtn.addEventListener('click', async () => {
+      const gl = document.getElementById('gl').value;
+      els.gpuCheckBtn.disabled = true;
+      showToast('Mengecek GPU Chromium (' + gl + ')...');
+      try {
+        const res = await fetch('/api/gpu-check?gl=' + encodeURIComponent(gl));
+        const data = await res.json();
+        appendLogLine({ ts: Date.now(), stream: 'system', text: '$ ' + data.command });
+        for (const line of (data.output || '(no output)').split(/\r?\n/)) {
+          appendLogLine({ ts: Date.now(), stream: 'stdout', text: line });
+        }
+        showToast('Cek GPU selesai — lihat log di kiri');
+      } finally {
+        els.gpuCheckBtn.disabled = false;
+      }
+    });
 
     els.filesGrid.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-delete]');
@@ -1554,6 +1729,7 @@ function renderDashboardHtml() {
       es.addEventListener('log', (e) => appendLogLine(JSON.parse(e.data)));
       es.addEventListener('files', (e) => renderFiles(JSON.parse(e.data)));
       es.addEventListener('history', (e) => renderHistory(JSON.parse(e.data)));
+      es.addEventListener('bundle', (e) => renderBundle(JSON.parse(e.data)));
     }
 
     loadState().then(connectSse).catch(() => connectSse());
@@ -1580,6 +1756,7 @@ const server = http.createServer(async (req, res) => {
       history: jobHistory,
       files: listOutputFiles(),
       telemetry: lastTelemetry,
+      bundle: getBundleInfo(),
     });
     return;
   }
@@ -1616,6 +1793,19 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/render/stop') {
     const result = stopRenderJob();
     sendJson(res, result.status, result.error ? { error: result.error } : { ok: true });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/bundle/start') {
+    const result = startBundleJob();
+    sendJson(res, result.status, result.error ? { error: result.error } : { job: result.job });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/gpu-check') {
+    const gl = reqUrl.searchParams.get('gl') || 'auto';
+    const result = await runGpuCheck(gl);
+    sendJson(res, 200, result);
     return;
   }
 
