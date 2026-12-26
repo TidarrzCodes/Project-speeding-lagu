@@ -133,16 +133,14 @@ export const Ambulance3D: React.FC = () => {
   const motion = getAmbulanceMotion(frame);
   const siren = getAmbulanceSirenState(frame);
 
-  if (!motion.visible) {
-    return null;
-  }
-
-  // Sweeping angles for volumetric siren cones
+  // Keep Ambulance3D and its pointLights mounted from frame 0 (toggled via `visible`
+  // and `intensity=0`) so Three.js never changes NUM_POINT_LIGHTS mid-render and
+  // triggers a full-scene shader recompile stall at Scene 9.
   const redSweepYaw = -0.35 + Math.sin(frame * 0.24) * 0.55;
   const blueSweepYaw = 0.35 - Math.sin(frame * 0.24 + 0.8) * 0.55;
 
   return (
-    <group position={[motion.x, 0, motion.z]}>
+    <group visible={motion.visible} position={[motion.x, 0, motion.z]}>
       {/* Sprung chassis body (receives braking nose-dive pitch) */}
       <group rotation={[motion.noseDivePitchRad, 0, 0]}>
         {/* Lower dark underbody bumper / frame */}
@@ -319,52 +317,50 @@ export const Ambulance3D: React.FC = () => {
           </mesh>
 
           {/* Alternating explosive siren pointLights & soft sweeping volumetric cones */}
-          {siren.active && (
-            <>
-              <pointLight
-                position={[-0.52, 0.28, -0.15]}
+          <pointLight
+            position={[-0.52, 0.28, -0.15]}
+            color="#ff1a1a"
+            intensity={motion.visible && siren.active ? siren.redIntensity * 24 : 0}
+            distance={45}
+            decay={1.6}
+          />
+          <pointLight
+            position={[0.52, 0.28, -0.15]}
+            color="#1a66ff"
+            intensity={motion.visible && siren.active ? siren.blueIntensity * 24 : 0}
+            distance={45}
+            decay={1.6}
+          />
+
+          <group visible={motion.visible && siren.active}>
+            {/* Sweeping red volumetric beam */}
+            <group position={[-0.52, 0.06, 0]} rotation={[0, redSweepYaw, 0]}>
+              <VolumetricCone
+                position={[0, -0.4, -6.5]}
+                rotation={[-Math.PI / 2 + 0.08, 0, 0]}
+                radius={3.1}
+                length={13.0}
                 color="#ff1a1a"
-                intensity={siren.redIntensity * 24}
-                distance={45}
-                decay={1.6}
+                opacity={siren.redIntensity * 0.14}
+                fresnelPower={2.6}
+                attenuation={2.3}
               />
-              <pointLight
-                position={[0.52, 0.28, -0.15]}
+            </group>
+
+            {/* Sweeping blue volumetric beam */}
+            <group position={[0.52, 0.06, 0]} rotation={[0, blueSweepYaw, 0]}>
+              <VolumetricCone
+                position={[0, -0.4, -6.5]}
+                rotation={[-Math.PI / 2 + 0.08, 0, 0]}
+                radius={3.1}
+                length={13.0}
                 color="#1a66ff"
-                intensity={siren.blueIntensity * 24}
-                distance={45}
-                decay={1.6}
+                opacity={siren.blueIntensity * 0.14}
+                fresnelPower={2.6}
+                attenuation={2.3}
               />
-
-              {/* Sweeping red volumetric beam */}
-              <group position={[-0.52, 0.06, 0]} rotation={[0, redSweepYaw, 0]}>
-                <VolumetricCone
-                  position={[0, -0.4, -6.5]}
-                  rotation={[-Math.PI / 2 + 0.08, 0, 0]}
-                  radius={3.1}
-                  length={13.0}
-                  color="#ff1a1a"
-                  opacity={siren.redIntensity * 0.14}
-                  fresnelPower={2.6}
-                  attenuation={2.3}
-                />
-              </group>
-
-              {/* Sweeping blue volumetric beam */}
-              <group position={[0.52, 0.06, 0]} rotation={[0, blueSweepYaw, 0]}>
-                <VolumetricCone
-                  position={[0, -0.4, -6.5]}
-                  rotation={[-Math.PI / 2 + 0.08, 0, 0]}
-                  radius={3.1}
-                  length={13.0}
-                  color="#1a66ff"
-                  opacity={siren.blueIntensity * 0.14}
-                  fresnelPower={2.6}
-                  attenuation={2.3}
-                />
-              </group>
-            </>
-          )}
+            </group>
+          </group>
         </group>
       </group>
 
