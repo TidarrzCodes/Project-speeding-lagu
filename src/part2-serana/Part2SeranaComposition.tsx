@@ -1,9 +1,11 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo } from 'react';
+import { useThree, type RootState } from '@react-three/fiber';
 import { ThreeCanvas } from '@remotion/three';
-import type { RootState } from '@react-three/fiber';
 import {
   AbsoluteFill,
   Audio,
+  continueRender,
+  delayRender,
   Easing,
   interpolate,
   staticFile,
@@ -12,6 +14,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import * as THREE from 'three';
+import { preloadAllAssets } from '../jakarta-hari-ini/assets';
 import { LensRaindropsOverlay } from '../jakarta-hari-ini/LensRaindropsOverlay';
 import { MinecraftWorld } from '../jakarta-hari-ini/MinecraftWorld';
 import { NightLighting } from '../jakarta-hari-ini/NightLighting';
@@ -22,44 +25,69 @@ import {
 } from '../jakarta-hari-ini/renderQuality';
 import { PajeroVehicle, TruckVehicle } from '../jakarta-hari-ini/Vehicles';
 import { MicroCrownSplashes } from '../jakarta-hari-ini/WaterSplashFX';
-import { Ambulance3D, getAmbulanceSirenState } from './Ambulance3D';
 import { CrackedSmartphone3D } from './CrackedSmartphone3D';
-import { DiegeticLicensePlate } from './DiegeticLicensePlate';
-import { FerrariSceneRig } from './FerrariSceneRig';
+import { EmergencyVehicles3D } from './EmergencyVehicles3D';
+import { FerrariWindowRig } from './FerrariWindowRig';
 import { NeonSignWatermark } from './NeonSignWatermark';
 import { evaluatePart2Camera, Part2CameraDirector } from './OneTakeCameraRig';
-import { Part2OutroLyricsOverlay } from './Part2OutroLyricsOverlay';
 import { Part2PostProcessing } from './Part2PostProcessing';
 import {
   Part2AftermathSmoke,
+  Part2EngineFire,
   Part2GroundMist,
   Part2RainSystem,
 } from './Part2WeatherFX';
-import { SiAStrandedRig } from './SiAStrandedRig';
+import { SiAReachRig } from './SiAReachRig';
 import {
-  getPart2HeadlightFlicker,
-  isPart2HazardOn,
+  getPajeroHeadlightFlicker,
+  isHazardBlinkOn,
   PART2_AUDIO_PATH,
-  PART2_BEAT_ANCHORS,
-  PART2_LAYOUT,
+  PART2_AUDIO_START_FRAME,
+  PART2_CUES,
   PART2_TOTAL_FRAMES,
+  PART2_WORLD,
 } from './timelinePart2';
-import { WreckageDebris3D } from './WreckageDebris3D';
+import { WreckageDebrisField3D } from './WreckageDebrisField3D';
 
-// Enable Three.js Color Management so AgX tone mapping outputs accurate sRGB
 THREE.ColorManagement.enabled = true;
 
+if (typeof window !== 'undefined') {
+  preloadAllAssets();
+}
+
+/**
+ * Enforces `frustumCulled = false` on EVERY object/mesh in the scene graph and pre-compiles
+ * all WebGL shaders & GPU textures on frame 0 before Remotion captures the first frame,
+ * eliminating mid-shot shader compilation hitches, frustum pop-in, and late texture uploads.
+ */
+const ScenePrewarmAndNoCull: React.FC = React.memo(() => {
+  const gl = useThree((state) => state.gl);
+  const scene = useThree((state) => state.scene);
+  const camera = useThree((state) => state.camera);
+
+  useLayoutEffect(() => {
+    const handle = delayRender('Part2Serana60s GPU scene & shader prewarm');
+    try {
+      scene.traverse((obj) => {
+        obj.frustumCulled = false;
+      });
+      scene.updateMatrixWorld(true);
+      gl.compile(scene, camera);
+    } finally {
+      continueRender(handle);
+    }
+  }, [gl, scene, camera]);
+
+  return null;
+});
+
+ScenePrewarmAndNoCull.displayName = 'ScenePrewarmAndNoCull';
+
 export interface Part2SeranaCompositionProps {
-  /**
-   * Quality mode toggle:
-   * - 'preview': lightweight for 60fps scrubbing in Remotion Studio
-   * - 'ultra': full shadows, N8AO + Bloom + DepthOfField post-processing, max rain/grass density
-   * If omitted, auto-selects 'ultra' during CLI render and 'preview' in Studio.
-   */
   readonly qualityMode?: RenderQualityMode;
 }
 
-const Part2SceneContent: React.FC<{
+const Part2Scene3D: React.FC<{
   readonly qualityMode?: RenderQualityMode;
 }> = ({ qualityMode }) => {
   const frame = useCurrentFrame();
@@ -74,135 +102,137 @@ const Part2SceneContent: React.FC<{
 
   const isPreview = quality.mode === 'preview';
   const cameraState = useMemo(() => evaluatePart2Camera(frame), [frame]);
-  const siren = useMemo(() => getAmbulanceSirenState(frame), [frame]);
-
-  const pajeroHeadlightFlicker = getPart2HeadlightFlicker(frame);
-  const pajeroHazardOn = isPart2HazardOn(frame);
+  const pajeroHeadlightFlicker = getPajeroHeadlightFlicker(frame);
+  const pajeroHazardOn = isHazardBlinkOn(frame);
 
   return (
     <>
-      {/* 1. Night Rain Atmosphere, Moonlight, IBL & Seamless 360° Volumetric Storm Clouds */}
+      {/* 1. Shared Part 1 Night Rain Lighting, Storm Clouds & IBL with balanced horizon fog (0.0058) */}
       <NightLighting
         cameraX={cameraState.position[0]}
-        focusZ={cameraState.target[2]}
+        focusZ={0}
         cloudOctaves={quality.cloudOctaves}
         cloudRaymarchSteps={quality.cloudRaymarchSteps}
+        fogDensity={0.0058}
+        iblResolution={quality.iblResolution}
+        castShadow={Boolean(quality.shadows)}
+        shadowMapSize={quality.shadowMapSize}
       />
 
-      {/* 2. Photorealistic Wet Asphalt Minecraft World & Intersection */}
+      {/* 2. Shared Part 1 City / Overworld Intersection Map with full symmetric360 perimeter & wet reflector road */}
       <MinecraftWorld
-        scrollZ={PART2_LAYOUT.scrollZ}
+        scrollZ={PART2_WORLD.scrollZ}
         showIntersection={true}
         trafficLightState="red"
         cameraZ={cameraState.position[2]}
         previewMode={isPreview}
         grassBladesPerChunk={quality.grassBladesPerChunk}
         speedStreaks={0}
+        symmetric360={true}
       />
 
-      {/* 3. Wrecked Pajero with Vertex Crush, Flickering Headlight, Hazards & Diegetic Watermark #1 */}
+      {/* 3. Wrecked Pajero from Part 1 (NO license plate watermark) */}
       <PajeroVehicle
-        position={PART2_LAYOUT.pajeroPos}
-        rotation={PART2_LAYOUT.pajeroRot}
+        position={PART2_WORLD.pajeroPos}
+        rotation={PART2_WORLD.pajeroRot}
         crushAmount={1}
         headlightFlicker={pajeroHeadlightFlicker}
         hazardOn={pajeroHazardOn}
-        interiorLightIntensity={0.2}
+        interiorLightIntensity={0.22}
         lights={{
-          headlights: 0.65,
-          brakeLights: 0.35,
+          headlights: 0.62,
+          brakeLights: 0.34,
         }}
-      >
-        {/* Diegetic Watermark #1: Front & Rear Custom Wet License Plate (@RADITNEX) */}
-        <DiegeticLicensePlate
-          position={[0, 0.54, -1.96]}
-          rotation={[0.04, Math.PI, 0]}
-          scale={1.08}
-        />
-        <DiegeticLicensePlate
-          position={[0, 0.62, 2.26]}
-          rotation={[0, 0, 0]}
-          scale={1.0}
-        />
-      </PajeroVehicle>
+      />
 
-      {/* 3b. Part 1 Continuity: Crashed Canter Truck stopped diagonally at the crash site */}
+      {/* Subtle cinematic rim lights separating Pajero, Ferrari, emergency convoy & Si A from night rain */}
+      <pointLight
+        position={[-4.2, 2.8, -5.2]}
+        color="#6ea8ff"
+        intensity={4.2}
+        distance={14}
+        decay={2}
+      />
+      <pointLight
+        position={[4.8, 3.2, -5.8]}
+        color="#7cb8ff"
+        intensity={3.6}
+        distance={16}
+        decay={2}
+      />
+
+      {/* 4. Crashed Yellow Canter Truck from Part 1 */}
       <TruckVehicle
-        position={PART2_LAYOUT.truckPos}
-        rotation={PART2_LAYOUT.truckRot}
+        position={PART2_WORLD.truckPos}
+        rotation={PART2_WORLD.truckRot}
         crushAmount={1}
-        hazardOn={isPart2HazardOn(frame + 11)}
+        hazardOn={isHazardBlinkOn(frame + 11)}
         lights={{
-          headlights: 0.38,
+          headlights: 0.36,
           brakeLights: 0.3,
         }}
       />
 
-      {/* Cracked Pajero Windshield Overlay & Asphalt Shattered Glass Debris */}
-      <WreckageDebris3D
-        pajeroPos={PART2_LAYOUT.pajeroPos}
-        pajeroRot={PART2_LAYOUT.pajeroRot}
-      />
+      {/* 5. Segment 1: Rich Scattered Wreckage Debris Field (glass splinters, torn panels, bumper, lens shards) */}
+      <WreckageDebrisField3D />
 
-      {/* 4. Scene 4-5: Ferrari F8 with Anti-Stiff Suspension + Cewek.png & Pengemudi Ferrari.png */}
-      <FerrariSceneRig splashDensity={quality.splashDensity} />
+      {/* 6. Segment 2: Ferrari F8 Arrival -> Physical Sliding Side Window -> Cabin Gaze -> Acceleration Squat & Water Splash */}
+      <FerrariWindowRig splashDensity={quality.splashDensity} />
 
-      {/* 5. Scene 6-9: Si A (Pengemudi Pajero.png) Stranded Prone with Breathing & Scene 8 Micro-Twitch */}
-      <SiAStrandedRig
-        position={PART2_LAYOUT.siAPos}
-        rotation={PART2_LAYOUT.siARot}
-        scale={PART2_LAYOUT.siAScale}
-      />
+      {/* 7. Segment 3: Si A (Pengemudi Pajero.png) Prone with Organic Failed Arm Reach & Trembling Hesitation */}
+      <SiAReachRig />
 
-      {/* 6. Scene 7-8: Cracked 3D Smartphone with Diegetic Watermark #2 (RaditNex 5G) & "❤️ Aku udah sama dia. Maaf." */}
-      <CrackedSmartphone3D
-        position={PART2_LAYOUT.phonePos}
-        rotation={PART2_LAYOUT.phoneRot}
-        sirenRedIntensity={siren.redIntensity}
-        sirenBlueIntensity={siren.blueIntensity}
-      />
+      {/* 8. Segment 3: Cracked 3D Smartphone (Diegetic Watermark #1: RaditNex 5G + Vector ❤️ Notification) */}
+      <CrackedSmartphone3D />
 
-      {/* 7. Diegetic Watermark #3: Roadside @raditnex Neon Sign Reflecting on Wet Asphalt */}
-      <NeonSignWatermark
-        position={PART2_LAYOUT.neonSignPos}
-        rotation={PART2_LAYOUT.neonSignRot}
-      />
+      {/* 9. Diegetic Watermark #2: Roadside @raditnex Neon Sign Reflecting on Wet Puddles */}
+      <NeonSignWatermark />
 
-      {/* 8. Scene 9-11: Background Ambulance Arrival with Red-Blue Siren Sweep */}
-      <Ambulance3D />
+      {/* 10. Segment 4: Police Patrol Cruiser & Medical Ambulance Arrival with Red-Blue Sirens & Soft Volumetric Cones */}
+      <EmergencyVehicles3D splashDensity={quality.splashDensity} />
 
-      {/* 9. Deterministic Part 2 Weather FX (Linear 60fps Rain, Hood Smoke, Ground Mist, Puddle Crowns) */}
+      {/* 11. Deterministic Rain, World-Locked Puddle Ripples & Splash Crowns, Hood Steam & Low Mist */}
       <Part2RainSystem
-        center={[cameraState.target[0], 0, cameraState.target[2]]}
+        cameraPos={cameraState.position}
+        cameraTarget={cameraState.target}
         intensity={quality.rainDensity}
         previewMode={isPreview}
       />
       <Part2AftermathSmoke
-        origin={PART2_LAYOUT.pajeroSmokeOrigin}
+        origin={PART2_WORLD.pajeroSmokeOrigin}
         intensity={0.95}
         previewMode={isPreview}
       />
-      <Part2GroundMist
-        center={[cameraState.target[0], 0, cameraState.target[2]]}
-        intensity={quality.mistIntensity}
+      <Part2EngineFire
+        origin={PART2_WORLD.pajeroSmokeOrigin}
+        intensity={1.0}
       />
-      <MicroCrownSplashes
-        center={[PART2_LAYOUT.phonePos[0], 0, PART2_LAYOUT.phonePos[2]]}
-        area={[6.5, 12.0]}
-        maxCount={isPreview ? 90 : 200}
-        splashDensity={quality.splashDensity}
-        seedTag="part2-puddle-crowns"
-      />
+      {quality.mistIntensity > 0 && (
+        <Part2GroundMist
+          center={[0, 0, -1.5]}
+          intensity={quality.mistIntensity}
+        />
+      )}
+      {quality.splashDensity > 0 && (
+        <MicroCrownSplashes
+          center={[-0.8, 0, 0.2]}
+          area={[7.2, 13.0]}
+          maxCount={180}
+          splashDensity={quality.splashDensity}
+          seedTag="part2-tkp-crowns"
+        />
+      )}
 
-      {/* 10. 100% Continuous One-Take Camera Director (Dual CatmullRomCurve3) */}
+      {/* 12. Continuous One-Take Camera Director (Segments 1-5 including Full 360° Orbit) */}
       <Part2CameraDirector cameraState={cameraState} />
 
-      {/* 11. HDR Post-Processing (N8AO, Bloom, Dynamic DepthOfField, Film Grain, Vignette) */}
-      <Part2PostProcessing
-        cameraState={cameraState}
-        quality={quality}
-        enablePostProcessing={quality.mode === 'ultra'}
-      />
+      {/* 13. Frame-0 scene-wide frustumCulled=false pass & GPU shader/texture pre-compilation */}
+      <ScenePrewarmAndNoCull />
+
+      {/* 14. Clamped HDR Post-Processing (Ultra CLI Render only) */}
+      {quality.mode === 'ultra' && (
+        <Part2PostProcessing cameraState={cameraState} quality={quality} />
+      )}
     </>
   );
 };
@@ -232,26 +262,50 @@ export const Part2SeranaComposition: React.FC<Part2SeranaCompositionProps> = ({
   );
 
   const handleCanvasCreated = useCallback((state: RootState) => {
-    state.gl.toneMapping =
-      THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
+    state.gl.toneMapping = THREE.ACESFilmicToneMapping;
     state.gl.toneMappingExposure = 1.12;
     state.gl.outputColorSpace = THREE.SRGBColorSpace;
   }, []);
 
-  // Subtle moody filmic CSS grade (slightly cooler & higher contrast in night rain)
+  // Subtle wet-night filmic color grade (suppressed during close smartphone read & skipped in Studio preview)
   const sceneFilter = useMemo(() => {
-    const contrast = interpolate(frame, [1800, 2160], [1.05, 1.09], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    });
-    return `contrast(${contrast.toFixed(3)}) saturate(1.04)`;
+    const phoneReadHold =
+      interpolate(frame, [1580, 1650], [0, 1], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      }) *
+      (1 -
+        interpolate(frame, [2420, 2520], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        }));
+    const contrast = 1.1 - 0.06 * phoneReadHold;
+    const saturate = 1.08 - 0.05 * phoneReadHold;
+    const brightness = 0.99 + 0.01 * phoneReadHold;
+    return `contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)}) brightness(${brightness.toFixed(3)})`;
   }, [frame]);
 
+  // Segment 5 (0:57 - 1:00 | Frames 3420 - 3600): Smooth fade to 100% pure black (#000000) by frame 3596..3600
+  const blackFadeOpacity = interpolate(
+    frame,
+    [PART2_CUES.fadeToBlackStartFrame, PART2_TOTAL_FRAMES - 4],
+    [0, 1],
+    {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+      easing: Easing.inOut(Easing.cubic),
+    },
+  );
+
+  // Suppress peripheral lens droplets during Ferrari cabin gaze & smartphone message reading so 0% of faces/text blur
+  const suppressDroplets =
+    (frame >= 960 && frame <= 1350) || (frame >= 1570 && frame <= 2480);
+
   return (
-    <AbsoluteFill style={{ backgroundColor: '#020408' }}>
-      {/* Main Serana — For Revenge Audio Track (60s window with clean outro fade) */}
+    <AbsoluteFill style={{ backgroundColor: '#000000' }}>
       <Audio
         src={staticFile(PART2_AUDIO_PATH)}
+        startFrom={PART2_AUDIO_START_FRAME}
         volume={(f) => {
           const fadeIn = interpolate(f, [0, 30], [0, 1], {
             extrapolateLeft: 'clamp',
@@ -260,41 +314,51 @@ export const Part2SeranaComposition: React.FC<Part2SeranaCompositionProps> = ({
           });
           const fadeOut = interpolate(
             f,
-            [PART2_BEAT_ANCHORS.fadeToBlackStartFrame - 30, PART2_TOTAL_FRAMES - 1],
+            [PART2_CUES.fadeToBlackStartFrame, PART2_TOTAL_FRAMES - 6],
             [1, 0],
             {
               extrapolateLeft: 'clamp',
               extrapolateRight: 'clamp',
-              easing: Easing.in(Easing.cubic),
+              easing: Easing.inOut(Easing.cubic),
             },
           );
           return Math.min(fadeIn, fadeOut);
         }}
       />
 
-      {/* 3D WebGL Viewport */}
-      <AbsoluteFill style={{ filter: sceneFilter }}>
+      <AbsoluteFill
+        style={quality.mode === 'preview' ? undefined : { filter: sceneFilter }}
+      >
         <ThreeCanvas
           width={width}
           height={height}
           shadows={quality.shadows}
           dpr={quality.dpr}
-          camera={{ fov: 48, near: 0.08, far: 2400 }}
+          camera={{ fov: 45, near: 0.08, far: 2800 }}
           gl={glConfig}
           onCreated={handleCanvasCreated}
         >
-          <Part2SceneContent qualityMode={qualityMode} />
+          <Part2Scene3D qualityMode={qualityMode} />
         </ThreeCanvas>
       </AbsoluteFill>
 
-      {/* Subtle Peripheral Lens Raindrops */}
       <LensRaindropsOverlay
-        enabled={quality.enableLensDroplets}
-        intensity={0.72}
+        enabled={quality.enableLensDroplets && !suppressDroplets}
+        intensity={0.62}
       />
 
-      {/* 9:16 Safe-Zone Outro Lyrics & Fade-to-Black (Zero 2D Watermark) */}
-      <Part2OutroLyricsOverlay />
+      {/* Segment 5 (0:57 - 1:00): Smooth Fade to Full Black at Frame 3600 */}
+      {blackFadeOpacity > 0.001 && (
+        <AbsoluteFill
+          style={{
+            backgroundColor: '#000000',
+            opacity: blackFadeOpacity,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
     </AbsoluteFill>
   );
 };
+
+export default Part2SeranaComposition;

@@ -11,6 +11,8 @@ export interface RenderQualityConfig {
   readonly dpr: number;
   readonly shadows: boolean | 'percentage';
   readonly shadowMapSize: number;
+  /** Resolution of the single-frame baked Environment IBL CubeCamera (128 preview / 512 ultra). */
+  readonly iblResolution: number;
   readonly reflectorResolution: number;
   readonly enablePostProcessing: boolean;
   readonly n8aoHalfRes: boolean;
@@ -37,29 +39,31 @@ export const RENDER_QUALITY_PRESETS: Record<
 > = {
   preview: {
     mode: 'preview',
-    dpr: 0.7,
+    dpr: 0.5,
     shadows: false,
-    shadowMapSize: 1024,
-    reflectorResolution: 512,
+    shadowMapSize: 512,
+    iblResolution: 128,
+    reflectorResolution: 128,
     enablePostProcessing: false,
     n8aoHalfRes: true,
     n8aoRadius: 0.65,
     n8aoIntensity: 1.6,
     postMultisampling: 0,
-    rainDensity: 0.4,
-    enableLensDroplets: true,
-    pooledStreetlightPairs: 2,
-    mistIntensity: 0.75,
-    grassBladesPerChunk: 1250, // 10,000 blades total (~23% of ultra)
-    splashDensity: 0.3,
-    cloudOctaves: 4,
-    cloudRaymarchSteps: 10,
+    rainDensity: 0.65,
+    enableLensDroplets: false,
+    pooledStreetlightPairs: 1,
+    mistIntensity: 0.0,
+    grassBladesPerChunk: 0, // Disabled in Studio preview for smooth interactive scrubbing
+    splashDensity: 0.45,
+    cloudOctaves: 2,
+    cloudRaymarchSteps: 0, // Skips heavy raymarched storm shader in Studio preview
   },
   ultra: {
     mode: 'ultra',
     dpr: 1,
     shadows: 'percentage',
     shadowMapSize: 2048,
+    iblResolution: 512,
     reflectorResolution: 512,
     enablePostProcessing: false,
     n8aoHalfRes: true,

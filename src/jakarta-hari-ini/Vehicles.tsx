@@ -227,6 +227,18 @@ interface WheelBinding {
   readonly spinTargets: readonly THREE.Object3D[];
   readonly isFront: boolean;
   readonly radius: number;
+  readonly isRight?: boolean;
+  readonly basePos?: THREE.Vector3;
+  readonly baseRot?: THREE.Euler;
+  readonly baseScale?: THREE.Vector3;
+  readonly scuffTargets?: readonly {
+    readonly mat: THREE.MeshStandardMaterial;
+    readonly baseRoughness: number;
+    readonly baseMetalness: number;
+    readonly baseEnvIntensity: number;
+    readonly baseColor: THREE.Color;
+    readonly baseClearcoat: number;
+  }[];
 }
 
 const PAJERO_CRUSH_Z_MIN = MODEL_SPECS.pajero.crushZMinRaw ?? 1.1;
@@ -339,6 +351,7 @@ function upgradeToWetClearcoat(mat: THREE.Material): THREE.Material {
 
 function disableEmbeddedLights(root: THREE.Object3D): void {
   root.traverse((node) => {
+    node.frustumCulled = false;
     if (node instanceof THREE.Light) {
       node.intensity = 0;
       node.visible = false;
@@ -509,11 +522,45 @@ function findPajeroWheels(root: THREE.Object3D): {
       spinTargets.push(node);
     }
 
+    const scuffTargets: Array<{
+      mat: THREE.MeshStandardMaterial;
+      baseRoughness: number;
+      baseMetalness: number;
+      baseEnvIntensity: number;
+      baseColor: THREE.Color;
+      baseClearcoat: number;
+    }> = [];
+    const seenMats = new Set<THREE.Material>();
+    node.traverse((desc) => {
+      if (desc instanceof THREE.Mesh) {
+        desc.frustumCulled = false;
+        forEachMaterial(desc.material, (mat) => {
+          if (mat instanceof THREE.MeshStandardMaterial && !seenMats.has(mat)) {
+            seenMats.add(mat);
+            scuffTargets.push({
+              mat,
+              baseRoughness: mat.roughness,
+              baseMetalness: mat.metalness,
+              baseEnvIntensity: mat.envMapIntensity ?? 1,
+              baseColor: mat.color.clone(),
+              baseClearcoat:
+                mat instanceof THREE.MeshPhysicalMaterial ? mat.clearcoat : 0,
+            });
+          }
+        });
+      }
+    });
+
     bindings.push({
       steerPivot: node,
       spinTargets,
       isFront: center.z > 0, // Raw GLB +Z is vehicle front
+      isRight: center.x < 0, // Raw GLB -X maps to normalized/world +X (right/impact side)
       radius: wheelRadius,
+      basePos: node.position.clone(),
+      baseRot: node.rotation.clone(),
+      baseScale: node.scale.clone(),
+      scuffTargets,
     });
   }
 
@@ -977,6 +1024,7 @@ export const PajeroVehicle: React.FC<PajeroVehicleProps> = ({
 
     snapshot.scene.updateMatrixWorld(true);
     snapshot.scene.traverse((node) => {
+      node.frustumCulled = false;
       if (!(node instanceof THREE.Mesh)) return;
 
       let hasDarkGlass = false;
@@ -1042,10 +1090,112 @@ export const PajeroVehicle: React.FC<PajeroVehicleProps> = ({
       rig.driverWindowMeshes[i].visible = !driverWindowOpen;
     }
 
-    // 2. Deterministic wheel rotation (+X rolls forward along raw +Z = normalized -Z) & steering
+    // 2. Deterministic wheel rotation, steering & crash-damage deformation (deflated + broken camber/axle + scuffed matte finish)
     for (let i = 0; i < rig.wheels.length; i++) {
       const wheel = rig.wheels[i];
-      wheel.steerPivot.rotation.y = wheel.isFront ? finalSteer : 0;
+      const isRight = Boolean(wheel.isRight);
+      const basePos = wheel.basePos;
+      const baseRot = wheel.baseRot;
+      const baseScale = wheel.baseScale;
+
+      if (finalCrush > 0.001 && basePos && baseRot && baseScale) {
+        if (wheel.isFront && isRight) {
+          // Front-right (impact side): deflated/flattened tire + broken axle shifted out & back + extreme camber
+          wheel.steerPivot.position.set(
+            basePos.x - 0.12 * finalCrush,
+            basePos.y - 0.068 * finalCrush,
+            basePos.z - 0.08 * finalCrush,
+          );
+          wheel.steerPivot.rotation.set(
+            baseRot.x + 0.04 * finalCrush,
+            baseRot.y + finalSteer - 0.4 * finalCrush,
+            baseRot.z - 0.34 * finalCrush,
+          );
+          wheel.steerPivot.scale.set(
+            baseScale.x * (1 + 0.08 * finalCrush),
+            baseScale.y * (1 - 0.16 * finalCrush),
+            baseScale.z * (1 + 0.11 * finalCrush),
+          );
+        } else if (wheel.isFront && !isRight) {
+          // Front-left: flattened bottom + mild bent camber & toe-in
+          wheel.steerPivot.position.set(
+            basePos.x + 0.04 * finalCrush,
+            basePos.y - 0.042 * finalCrush,
+            basePos.z - 0.04 * finalCrush,
+          );
+          wheel.steerPivot.rotation.set(
+            baseRot.x,
+            baseRot.y + finalSteer - 0.18 * finalCrush,
+            baseRot.z + 0.16 * finalCrush,
+          );
+          wheel.steerPivot.scale.set(
+            baseScale.x * (1 + 0.04 * finalCrush),
+            baseScale.y * (1 - 0.1 * finalCrush),
+            baseScale.z * (1 + 0.06 * finalCrush),
+          );
+        } else if (isRight) {
+          // Rear-right: light deflate / squat onto asphalt
+          wheel.steerPivot.position.set(
+            basePos.x,
+            basePos.y - 0.028 * finalCrush,
+            basePos.z,
+          );
+          wheel.steerPivot.rotation.set(
+            baseRot.x,
+            baseRot.y,
+            baseRot.z - 0.05 * finalCrush,
+          );
+          wheel.steerPivot.scale.set(
+            baseScale.x * (1 + 0.02 * finalCrush),
+            baseScale.y * (1 - 0.07 * finalCrush),
+            baseScale.z * (1 + 0.04 * finalCrush),
+          );
+        } else {
+          // Rear-left: subtle weight squat
+          wheel.steerPivot.position.set(
+            basePos.x,
+            basePos.y - 0.016 * finalCrush,
+            basePos.z,
+          );
+          wheel.steerPivot.rotation.copy(baseRot);
+          wheel.steerPivot.scale.set(
+            baseScale.x * (1 + 0.01 * finalCrush),
+            baseScale.y * (1 - 0.04 * finalCrush),
+            baseScale.z * (1 + 0.02 * finalCrush),
+          );
+        }
+      } else {
+        if (basePos) wheel.steerPivot.position.copy(basePos);
+        if (baseScale) wheel.steerPivot.scale.copy(baseScale);
+        wheel.steerPivot.rotation.set(
+          baseRot ? baseRot.x : 0,
+          (baseRot ? baseRot.y : 0) + (wheel.isFront ? finalSteer : 0),
+          baseRot ? baseRot.z : 0,
+        );
+      }
+
+      // Scuff/dull tires & rims on crushed Pajero (heaviest on front impact-side wheels)
+      if (wheel.scuffTargets && wheel.scuffTargets.length > 0) {
+        const scuff =
+          finalCrush * (wheel.isFront ? (isRight ? 1.0 : 0.72) : isRight ? 0.45 : 0.28);
+        for (let m = 0; m < wheel.scuffTargets.length; m++) {
+          const st = wheel.scuffTargets[m];
+          st.mat.roughness = st.baseRoughness + (0.9 - st.baseRoughness) * scuff;
+          st.mat.metalness = st.baseMetalness * (1 - 0.65 * scuff);
+          st.mat.envMapIntensity =
+            st.baseEnvIntensity + (0.3 - st.baseEnvIntensity) * scuff;
+          const darkFactor = 1 - 0.24 * scuff;
+          st.mat.color.setRGB(
+            st.baseColor.r * darkFactor,
+            st.baseColor.g * darkFactor,
+            st.baseColor.b * darkFactor,
+          );
+          if (st.mat instanceof THREE.MeshPhysicalMaterial) {
+            st.mat.clearcoat = st.baseClearcoat * (1 - scuff);
+          }
+        }
+      }
+
       for (let s = 0; s < wheel.spinTargets.length; s++) {
         wheel.spinTargets[s].rotation.x = finalSpin;
       }
@@ -1087,13 +1237,14 @@ export const PajeroVehicle: React.FC<PajeroVehicleProps> = ({
   const noseCrushZShift = finalCrush * 0.42;
 
   return (
-    <group position={finalPos} rotation={finalRot}>
-      <group position={[0, finalHeaveY, 0]} rotation={[finalPitch, 0, finalRoll]}>
+    <group position={finalPos} rotation={finalRot} frustumCulled={false}>
+      <group position={[0, finalHeaveY, 0]} rotation={[finalPitch, 0, finalRoll]} frustumCulled={false}>
         {/* Normalized GLB rotated 180° around Y so raw +Z faces world -Z */}
         <group
           position={spec.offset}
           rotation={spec.rotation}
           scale={spec.scale}
+          frustumCulled={false}
         >
           <primitive object={rig.snapshot.scene} />
         </group>
@@ -1119,43 +1270,23 @@ export const PajeroVehicle: React.FC<PajeroVehicleProps> = ({
           color={brakeColor}
         />
 
-        {/* Deterministic amber hazard blinkers + ground bounce lights */}
-        {hazardIntensity > 0.01 && (
-          <group>
-            {(
-              [
-                [-0.78, 0.98, -2.12 + noseCrushZShift],
-                [0.78, 0.98, -2.12 + noseCrushZShift],
-                [-0.78, 0.98, 2.16],
-                [0.78, 0.98, 2.16],
-              ] as Vec3[]
-            ).map((pos, idx) => (
-              <mesh key={idx} position={pos}>
-                <boxGeometry args={[0.12, 0.07, 0.04]} />
-                <meshStandardMaterial
-                  color={hazardColor}
-                  emissive={hazardColor}
-                  emissiveIntensity={Math.min(2.1, 2.0 * hazardIntensity)}
-                  toneMapped={true}
-                />
-              </mesh>
-            ))}
-            <pointLight
-              position={[0, 1.0, 2.55]}
-              color={hazardColor}
-              intensity={2.8 * hazardIntensity}
-              distance={11}
-              decay={1.8}
-            />
-            <pointLight
-              position={[0, 1.0, -2.6]}
-              color={hazardColor}
-              intensity={2.2 * hazardIntensity}
-              distance={9}
-              decay={1.8}
-            />
-          </group>
-        )}
+        {/* Deterministic amber hazard bounce lights (permanently mounted inside housings — zero floating cubes or shader recompiles!) */}
+        <group>
+          <pointLight
+            position={[0, 0.95, 2.38]}
+            color={hazardColor}
+            intensity={2.4 * hazardIntensity}
+            distance={10}
+            decay={2}
+          />
+          <pointLight
+            position={[0, 0.95, -2.05 + noseCrushZShift]}
+            color={hazardColor}
+            intensity={2.0 * hazardIntensity}
+            distance={8.5}
+            decay={2}
+          />
+        </group>
 
         {/* Soft interior cabin glow lighting Si A's raised hand gesture & face evenly without cheek glare */}
         {cabinIntensity > 0.01 && (
@@ -1718,36 +1849,23 @@ export const TruckVehicle: React.FC<TruckVehicleProps> = ({
           color={brakeColor}
         />
 
-        {/* Act 4 deterministic amber hazard blinkers (tucked cleanly into lamp housings + ambient amber bounce) */}
-        {hazardIntensity > 0.01 && (
-          <group>
-            {(
-              [
-                [-1.08, 1.14, -3.58],
-                [1.08, 1.14, -3.58],
-                [-1.24, 0.9, 3.75],
-                [1.24, 0.9, 3.75],
-              ] as Vec3[]
-            ).map((pos, idx) => (
-              <mesh key={idx} position={pos}>
-                <boxGeometry args={[0.16, 0.11, 0.05]} />
-                <meshStandardMaterial
-                  color={hazardColor}
-                  emissive={hazardColor}
-                  emissiveIntensity={Math.min(2.1, 2.0 * hazardIntensity)}
-                  toneMapped={true}
-                />
-              </mesh>
-            ))}
-            <pointLight
-              position={[0, 1.35, 4.3]}
-              color={hazardColor}
-              intensity={3.0 * hazardIntensity}
-              distance={12}
-              decay={1.8}
-            />
-          </group>
-        )}
+        {/* Act 4 deterministic amber hazard bounce light (permanently mounted — zero floating cubes or shader recompiles!) */}
+        <group>
+          <pointLight
+            position={[0, 0.92, -3.35]}
+            color={hazardColor}
+            intensity={2.2 * hazardIntensity}
+            distance={10}
+            decay={2}
+          />
+          <pointLight
+            position={[0, 0.9, 3.85]}
+            color={hazardColor}
+            intensity={2.6 * hazardIntensity}
+            distance={12}
+            decay={2}
+          />
+        </group>
 
         {children}
       </group>

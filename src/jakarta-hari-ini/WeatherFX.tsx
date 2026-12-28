@@ -164,71 +164,71 @@ export const RainSystem: React.FC<RainSystemProps> = ({
     // Rain streak length contracts toward glistening suspended droplets during Act 3 slow-mo
     // and stretches into dramatic diagonal wind-streaks during Act 2 speeding.
     const slowMoDropletScale = 0.28 + 0.72 * timeScale;
-    const maxRain = previewMode ? 420 : RAIN_COUNT;
-    const maxSplash = previewMode ? 56 : RAIN_SPLASH_COUNT;
+    const maxRain = previewMode ? 480 : RAIN_COUNT;
+    const maxSplash = previewMode ? 80 : RAIN_SPLASH_COUNT;
     const activeCount = Math.min(maxRain, Math.round(maxRain * Math.min(1, clampedIntensity)));
+    const dprThicknessBoost = previewMode ? 1.65 : 1.0;
 
-    rainMat.opacity = 0.44 * Math.min(1.2, clampedIntensity);
-    splashMat.opacity = 0.14 * Math.min(1.2, clampedIntensity);
+    rainMat.opacity = previewMode ? 0.56 : 0.48 * Math.min(1.2, Math.max(0.65, clampedIntensity));
+    splashMat.opacity = previewMode ? 0.34 : 0.28 * Math.min(1.2, Math.max(0.65, clampedIntensity));
 
     if (rainMesh) {
-      rainMesh.count = maxRain;
       const pitchTilt = Math.min(1.08, streaks * 0.76);
       const zFlowSpeed = streaks * 30;
+      const drawCount = clampedIntensity <= 0.001 ? 0 : activeCount;
+      rainMesh.count = drawCount;
 
-      for (let i = 0; i < maxRain; i++) {
-        if (i >= activeCount || clampedIntensity <= 0.001) {
-          dummy.position.set(0, -100, 0);
-          dummy.scale.set(0, 0, 0);
+      if (drawCount > 0) {
+        for (let i = 0; i < drawCount; i++) {
+          const seed = rainSeeds[i];
+          const y = positiveMod(seed.y0 - seed.fallSpeed * simTime, RAIN_VOLUME_H);
+          const x =
+            positiveMod(
+              seed.x0 + seed.driftX * simTime + RAIN_VOLUME_W * 0.5,
+              RAIN_VOLUME_W,
+            ) -
+            RAIN_VOLUME_W * 0.5;
+          const z =
+            RAIN_Z_MIN +
+            positiveMod(seed.z0 + zFlowSpeed * simTime, RAIN_VOLUME_D);
+
+          const streakLen =
+            seed.baseLen * (1 + streaks * 2.3) * slowMoDropletScale;
+          const thk = seed.thickness * dprThicknessBoost;
+
+          dummy.position.set(cx + x, cy + y, cz + z);
+          dummy.rotation.set(pitchTilt, 0, -seed.driftX * 0.06);
+          dummy.scale.set(thk, streakLen, thk);
           dummy.updateMatrix();
           rainMesh.setMatrixAt(i, dummy.matrix);
-          continue;
         }
-
-        const seed = rainSeeds[i];
-        const y = positiveMod(seed.y0 - seed.fallSpeed * simTime, RAIN_VOLUME_H);
-        const x =
-          positiveMod(
-            seed.x0 + seed.driftX * simTime + RAIN_VOLUME_W * 0.5,
-            RAIN_VOLUME_W,
-          ) -
-          RAIN_VOLUME_W * 0.5;
-        const z =
-          RAIN_Z_MIN +
-          positiveMod(seed.z0 + zFlowSpeed * simTime, RAIN_VOLUME_D);
-
-        const streakLen =
-          seed.baseLen * (1 + streaks * 2.3) * slowMoDropletScale;
-
-        dummy.position.set(cx + x, cy + y, cz + z);
-        dummy.rotation.set(pitchTilt, 0, -seed.driftX * 0.06);
-        dummy.scale.set(seed.thickness, streakLen, seed.thickness);
-        dummy.updateMatrix();
-        rainMesh.setMatrixAt(i, dummy.matrix);
+        rainMesh.instanceMatrix.needsUpdate = true;
       }
-
-      rainMesh.instanceMatrix.needsUpdate = true;
     }
 
     if (splashMesh) {
-      splashMesh.count = maxSplash;
-      for (let i = 0; i < maxSplash; i++) {
-        const seed = splashSeeds[i];
-        const cycle = positiveMod(seed.phase + simTime * seed.rate, 1);
-        const radius = seed.maxRadius * (0.2 + 0.8 * cycle);
-        // Scale down cleanly right at the end of each ripple cycle
-        const fade = cycle < 0.85 ? 1 : (1 - cycle) / 0.15;
-        const vis = clampedIntensity > 0.05 && streaks < 0.75 ? fade : 0;
+      const drawSplash =
+        clampedIntensity > 0.05 && streaks < 0.75
+          ? Math.min(maxSplash, Math.round(maxSplash * Math.min(1, clampedIntensity)))
+          : 0;
+      splashMesh.count = drawSplash;
+      if (drawSplash > 0) {
+        for (let i = 0; i < drawSplash; i++) {
+          const seed = splashSeeds[i];
+          const cycle = positiveMod(seed.phase + simTime * seed.rate, 1);
+          const radius = seed.maxRadius * (0.2 + 0.8 * cycle);
+          const fade = cycle < 0.85 ? 1 : (1 - cycle) / 0.15;
 
-        dummy.position.set(cx + seed.x0, 0.009, cz + seed.z0);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(radius * vis, 1, radius * vis);
-        dummy.updateMatrix();
-        splashMesh.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(cx + seed.x0, 0.009, cz + seed.z0);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(radius * fade, 1, radius * fade);
+          dummy.updateMatrix();
+          splashMesh.setMatrixAt(i, dummy.matrix);
+        }
+        splashMesh.instanceMatrix.needsUpdate = true;
       }
-      splashMesh.instanceMatrix.needsUpdate = true;
     }
-  }, [frame, cx, cy, cz, speedStreaks, intensity, rainSeeds, splashSeeds, rainMat, splashMat, dummy]);
+  }, [frame, cx, cy, cz, speedStreaks, intensity, previewMode, rainSeeds, splashSeeds, rainMat, splashMat, dummy]);
 
   return (
     <group name="weather-rain-system">

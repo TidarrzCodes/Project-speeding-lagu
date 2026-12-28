@@ -59,10 +59,10 @@ const SkyLightningBolt: React.FC<{
             <meshBasicMaterial
               color="#78b8ff"
               transparent
-              opacity={Math.min(0.75, intensity * 0.65)}
+              opacity={Math.min(0.65, intensity * 0.55)}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
-              toneMapped={false}
+              toneMapped={true}
             />
           </mesh>
           {/* Hot white core bolt */}
@@ -71,10 +71,10 @@ const SkyLightningBolt: React.FC<{
             <meshBasicMaterial
               color="#f4faff"
               transparent
-              opacity={Math.min(1, intensity * 1.15)}
+              opacity={Math.min(0.92, intensity * 0.85)}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
-              toneMapped={false}
+              toneMapped={true}
             />
           </mesh>
         </group>
@@ -92,6 +92,14 @@ export interface NightLightingProps {
   readonly cloudOctaves?: number;
   /** Raymarch steps for VolumetricStormSky (10 preview / 22 ultra). */
   readonly cloudRaymarchSteps?: number;
+  /** Optional exponential fog density override (default 0.015; lower for wide bird's-eye views). */
+  readonly fogDensity?: number;
+  /** Resolution of the single-frame baked Environment IBL CubeCamera (default 512). */
+  readonly iblResolution?: number;
+  /** Whether directional moonlight casts shadows (default true). */
+  readonly castShadow?: boolean;
+  /** Shadow map resolution for directional moonlight (default 2048). */
+  readonly shadowMapSize?: number;
 }
 
 /**
@@ -122,14 +130,14 @@ const CITY_SKYLINE_LIGHTFORMERS: readonly {
   const kind = i % 6;
   const color =
     kind === 0
-      ? '#44d4ff' // soft cyan neon billboard
+      ? '#4b7ca8' // muted cool slate-blue storm glow (avoids neon rainbow ribbon on wet road)
       : kind === 1
-        ? '#ff5ca8' // soft magenta/pink Jakarta neon sign
+        ? '#5b6782' // muted night overcast violet-blue bounce
         : kind === 2
-          ? '#ffaa4a' // warm sodium-vapor amber streetlamp strip
+          ? '#d9a468' // warm sodium-vapor amber streetlamp strip
           : kind === 3
-            ? '#d8ecff' // cool white 6000K office/LED strip
-            : '#ffe4b0'; // warm high-rise office windows
+            ? '#b8cde6' // soft cool white 6000K office/LED strip
+            : '#d6c6a5'; // soft warm distant window glow
   const isBillboard = kind === 0 || kind === 1;
   return {
     x,
@@ -139,13 +147,14 @@ const CITY_SKYLINE_LIGHTFORMERS: readonly {
     sx: isBillboard ? seededRange('ibl-sx', 2.8, 6.2, i) : seededRange('ibl-sx', 0.9, 3.2, i),
     sy: isBillboard ? seededRange('ibl-sy', 1.2, 2.6, i) : seededRange('ibl-sy', 0.45, 2.2, i),
     color,
-    intensity: isBillboard ? 3.4 : kind === 2 ? 4.2 : 2.6,
+    intensity: isBillboard ? 1.65 : kind === 2 ? 2.4 : 1.7,
   };
 });
 
-const NightEnvironmentIBL: React.FC = React.memo(() => {
-  return (
-    <Environment resolution={512} frames={1}>
+const NightEnvironmentIBL: React.FC<{ readonly resolution: number }> = React.memo(
+  ({ resolution }) => {
+    return (
+      <Environment resolution={resolution} frames={1}>
       {/* Upper dark stormy night sky dome gradient (#080d18 -> #141e30) */}
       <Lightformer
         form="rect"
@@ -164,22 +173,22 @@ const NightEnvironmentIBL: React.FC = React.memo(() => {
         scale={[38, 22, 1]}
       />
 
-      {/* Left & right mixed sodium-vapor (#ff9c42) and cool LED (#d6e8ff) streetlamp specular runners */}
+      {/* Left & right mixed sodium-vapor and cool LED streetlamp specular runners (softened to prevent rigid rainbow bands) */}
       <Lightformer
         form="rect"
-        color="#ff9c42"
-        intensity={3.4}
+        color="#d9a162"
+        intensity={2.1}
         position={[-14, 5.2, 0]}
         rotation={[0, Math.PI / 2, 0]}
-        scale={[38, 1.8, 1]}
+        scale={[38, 2.2, 1]}
       />
       <Lightformer
         form="rect"
-        color="#d6e8ff"
-        intensity={2.9}
+        color="#a9c6e8"
+        intensity={1.85}
         position={[14, 5.6, 0]}
         rotation={[0, -Math.PI / 2, 0]}
-        scale={[38, 1.6, 1]}
+        scale={[38, 2.0, 1]}
       />
 
       {/* 360-degree Jakarta skyscraper windows & neon billboard silhouettes */}
@@ -204,9 +213,10 @@ const NightEnvironmentIBL: React.FC = React.memo(() => {
         rotation={[-Math.PI / 2, 0, 0]}
         scale={[36, 42, 1]}
       />
-    </Environment>
-  );
-});
+      </Environment>
+    );
+  },
+);
 
 NightEnvironmentIBL.displayName = 'NightEnvironmentIBL';
 
@@ -215,6 +225,10 @@ export const NightLighting: React.FC<NightLightingProps> = ({
   focusZ = 0,
   cloudOctaves = 6,
   cloudRaymarchSteps = 22,
+  fogDensity: fogDensityProp,
+  iblResolution = 512,
+  castShadow = true,
+  shadowMapSize = 2048,
 }) => {
   const frame = useCurrentFrame();
   const lightning = getLightningFlash(frame);
@@ -242,7 +256,8 @@ export const NightLighting: React.FC<NightLightingProps> = ({
 
   const skyHex = lightning > 0.02 ? '#162848' : '#070b14';
   const fogHex = lightning > 0.02 ? '#142542' : '#070b14';
-  const fogDensity = lightning > 0.02 ? 0.012 : 0.015;
+  const baseFog = fogDensityProp ?? 0.015;
+  const fogDensity = lightning > 0.02 ? baseFog * 0.8 : baseFog;
 
   return (
     <>
@@ -250,8 +265,8 @@ export const NightLighting: React.FC<NightLightingProps> = ({
       <fogExp2 attach="fog" args={[fogHex, fogDensity]} />
 
       {/* Cool night-rain ambient base + hemisphere sky/asphalt bounce (flashes subtly with lightning) */}
-      <ambientLight intensity={0.44 + lightning * 0.85} color="#5877a4" />
-      <hemisphereLight args={['#6b92d4', '#1d2433', 0.42 + lightning * 0.7]} />
+      <ambientLight intensity={0.42 + lightning * 0.85} color="#4d72a8" />
+      <hemisphereLight args={['#5c8fd1', '#1c2638', 0.44 + lightning * 0.7]} />
 
       {/* Shared directional light aim target tracking focusZ */}
       <object3D ref={targetRef} position={[0, 0, focusZ]} />
@@ -260,10 +275,10 @@ export const NightLighting: React.FC<NightLightingProps> = ({
       <directionalLight
         ref={moonLightRef}
         position={[14, 24, focusZ + 12]}
-        intensity={1.3 + lightning * 3.4}
-        color={lightning > 0.05 ? '#c6dcff' : '#86ace8'}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
+        intensity={1.38 + lightning * 3.4}
+        color={lightning > 0.05 ? '#c6dcff' : '#7aa8ea'}
+        castShadow={castShadow}
+        shadow-mapSize={[shadowMapSize, shadowMapSize]}
         shadow-camera-near={4}
         shadow-camera-far={64}
         shadow-camera-left={-18}
@@ -274,22 +289,24 @@ export const NightLighting: React.FC<NightLightingProps> = ({
         shadow-normalBias={0.02}
       />
 
-      {/* Warm Jakarta city-glow kicker light */}
+      {/* Warm Jakarta city-glow kicker light for cinematic warm-vs-cool contrast */}
       <directionalLight
         ref={cityLightRef}
         position={[-12, 10, focusZ - 10]}
-        intensity={0.55}
-        color="#ffb978"
+        intensity={0.78}
+        color="#ffae62"
       />
 
-      {/* Infinite 360° camera-locked volumetric night storm cloud sky dome (zero clipping/seams) */}
-      <VolumetricStormSky
-        cameraX={cameraX}
-        cameraZ={focusZ}
-        lightning={lightning}
-        octaves={cloudOctaves}
-        raymarchSteps={cloudRaymarchSteps}
-      />
+      {/* Infinite 360° camera-locked volumetric night storm cloud sky dome (skipped in ultra-light preview when steps <= 0) */}
+      {cloudRaymarchSteps > 0 && (
+        <VolumetricStormSky
+          cameraX={cameraX}
+          cameraZ={focusZ}
+          lightning={lightning}
+          octaves={cloudOctaves}
+          raymarchSteps={cloudRaymarchSteps}
+        />
+      )}
 
       {/* 3D jagged lightning bolt splitting the rainy night sky during thunder strikes */}
       <SkyLightningBolt
@@ -299,7 +316,7 @@ export const NightLighting: React.FC<NightLightingProps> = ({
       />
 
       {/* Single-frame baked procedural night-rain IBL for glossy Ferrari, Pajero & wet road */}
-      <NightEnvironmentIBL />
+      <NightEnvironmentIBL resolution={iblResolution} />
     </>
   );
 };

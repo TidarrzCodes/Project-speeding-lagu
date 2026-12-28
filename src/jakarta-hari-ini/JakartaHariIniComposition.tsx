@@ -173,7 +173,7 @@ export const JakartaHariIniComposition: React.FC = () => {
         }
       />
 
-      <AbsoluteFill style={{ filter: colorGradeFilter }}>
+      <AbsoluteFill style={isPreview ? undefined : { filter: colorGradeFilter }}>
         <ThreeCanvas
           width={width}
           height={height}
@@ -189,6 +189,9 @@ export const JakartaHariIniComposition: React.FC = () => {
             focusZ={worldState.cameraZ}
             cloudOctaves={quality.cloudOctaves}
             cloudRaymarchSteps={quality.cloudRaymarchSteps}
+            iblResolution={quality.iblResolution}
+            castShadow={Boolean(quality.shadows)}
+            shadowMapSize={quality.shadowMapSize}
           />
           <CameraDirector pose={cameraPose} enableImpactShake />
           <MinecraftWorld
@@ -203,27 +206,34 @@ export const JakartaHariIniComposition: React.FC = () => {
           <RainSystem
             center={worldState.rainCenter}
             speedStreaks={worldState.speedStreaks}
+            intensity={quality.rainDensity}
             previewMode={isPreview}
           />
-          <GroundMist
-            center={worldState.rainCenter}
-            intensity={quality.mistIntensity}
-          />
+          {quality.mistIntensity > 0 && (
+            <GroundMist
+              center={worldState.rainCenter}
+              intensity={quality.mistIntensity}
+            />
+          )}
 
           {/* Road-surface deterministic micro-crown rain impacts across wet asphalt & puddles */}
-          <MicroCrownSplashes
-            center={[0, 0, worldState.cameraZ - 7]}
-            area={[7.2, 16.0]}
-            maxCount={220}
-            splashDensity={quality.splashDensity}
-            seedTag="asphalt-crown"
-          />
+          {quality.splashDensity > 0 && (
+            <MicroCrownSplashes
+              center={[0, 0, worldState.cameraZ - 7]}
+              area={[7.2, 16.0]}
+              maxCount={220}
+              splashDensity={quality.splashDensity}
+              seedTag="asphalt-crown"
+            />
+          )}
 
           {/* Active Act choreography */}
           <ActiveActScene act={act} splashDensity={quality.splashDensity} />
 
           {/* Octane/UE5-grade HDR post-processing: N8AO, Bloom, DoF, CA, Noise, Color Grading & Vignette */}
-          <PostProcessingPipeline cameraPose={cameraPose} quality={quality} />
+          {quality.enablePostProcessing && (
+            <PostProcessingPipeline cameraPose={cameraPose} quality={quality} />
+          )}
         </ThreeCanvas>
 
         {/* Physical camera-lens raindrops & descending water-trail refraction bokeh */}

@@ -64,6 +64,8 @@ export interface MinecraftWorldProps {
   grassBladesPerChunk?: number;
   /** Act 2 speeding factor [0..1+] driving roadside grass wind wake as Pajero passes. */
   speedStreaks?: number;
+  /** Centers chunks, wet reflector road, outer terrain apron, and 4-cardinal mountains symmetrically for 360° orbits. */
+  symmetric360?: boolean;
 }
 
 interface VoxelPos {
@@ -157,8 +159,8 @@ type PixelPainter = (
 
 const CURB_WIDTH = 1.0; // Cobblestone block road edge X = 7.6 .. 8.6
 const GRASS_PLAIN_START_X = SIDEWALK_INNER_X + CURB_WIDTH; // 8.6
-const GRASS_PLAIN_WIDTH = 40; // Covers |X| = 8.6 .. 48.6 (40 integer 1m Minecraft blocks)
-const GRASS_PLAIN_CENTER_X = GRASS_PLAIN_START_X + GRASS_PLAIN_WIDTH * 0.5; // 28.6
+const GRASS_PLAIN_WIDTH = 140; // Covers |X| = 8.6 .. 148.6 (140 integer 1m Minecraft blocks per side)
+const GRASS_PLAIN_CENTER_X = GRASS_PLAIN_START_X + GRASS_PLAIN_WIDTH * 0.5; // 78.6
 
 function createPixelCanvasTexture(
   width: number,
@@ -1670,64 +1672,75 @@ const TrafficLightGantry: React.FC<TrafficLightGantryProps> = ({
 };
 
 interface MinecraftMountainHorizonProps {
+  readonly x?: number;
   readonly z: number;
+  readonly rotationY?: number;
   readonly resources: WorldResources;
 }
 
-/** Distant blocky Minecraft grass-capped & stone mountain ridge along the -Z horizon. */
+/** Distant blocky Minecraft grass-capped & stone mountain ridge along the horizon. */
 const MinecraftMountainHorizon: React.FC<MinecraftMountainHorizonProps> =
-  React.memo(({ z, resources }) => {
+  React.memo(({ x = 0, z, rotationY = 0, resources }) => {
     const peaks = useMemo(
       () => [
-        { x: -64, w: 32, h: 36, d: 24, grassTopH: 4 },
-        { x: -34, w: 28, h: 48, d: 22, grassTopH: 5 },
-        { x: -12, w: 24, h: 28, d: 20, grassTopH: 4 },
-        { x: 16, w: 26, h: 42, d: 22, grassTopH: 5 },
-        { x: 46, w: 34, h: 52, d: 26, grassTopH: 6 },
-        { x: 74, w: 28, h: 34, d: 22, grassTopH: 4 },
+        { x: -135, w: 46, h: 38, d: 30, grassTopH: 5 },
+        { x: -96, w: 42, h: 46, d: 28, grassTopH: 5 },
+        { x: -62, w: 38, h: 38, d: 26, grassTopH: 4 },
+        { x: -32, w: 34, h: 50, d: 24, grassTopH: 5 },
+        { x: -8, w: 30, h: 30, d: 22, grassTopH: 4 },
+        { x: 18, w: 32, h: 44, d: 24, grassTopH: 5 },
+        { x: 48, w: 38, h: 54, d: 28, grassTopH: 6 },
+        { x: 84, w: 40, h: 40, d: 26, grassTopH: 5 },
+        { x: 124, w: 46, h: 48, d: 30, grassTopH: 5 },
+        { x: 162, w: 44, h: 36, d: 28, grassTopH: 4 },
       ],
       [],
     );
 
     return (
-      <group position={[0, 0, z]}>
+      <group position={[x, 0, z]} rotation={[0, rotationY, 0]} frustumCulled={false}>
         {peaks.map((pk, idx) => (
-          <group key={idx} position={[pk.x, 0, (idx % 2) * -8]}>
+          <group key={idx} position={[pk.x, 0, (idx % 2) * -10]} frustumCulled={false}>
             {/* Lower stepped stone mountain base */}
-            <mesh position={[0, (pk.h - pk.grassTopH) * 0.5, 0]}>
+            <mesh position={[0, (pk.h - pk.grassTopH) * 0.5, 0]} frustumCulled={false}>
               <boxGeometry args={[pk.w, pk.h - pk.grassTopH, pk.d]} />
               <meshStandardMaterial
-                color="#263142"
-                emissive="#0e1624"
-                emissiveIntensity={0.35}
-                roughness={0.85}
+                color="#232f40"
+                emissive="#0d1522"
+                emissiveIntensity={0.32}
+                roughness={0.88}
               />
             </mesh>
             {/* Mid stepped plateau */}
-            <mesh position={[0, pk.h - pk.grassTopH + pk.grassTopH * 0.5, 0]}>
-              <boxGeometry args={[pk.w * 0.72, pk.grassTopH, pk.d * 0.76]} />
+            <mesh position={[0, pk.h - pk.grassTopH + pk.grassTopH * 0.5, 0]} frustumCulled={false}>
+              <boxGeometry args={[pk.w * 0.74, pk.grassTopH, pk.d * 0.78]} />
               <meshStandardMaterial
-                color="#2c4f28"
-                emissive="#142b12"
-                emissiveIntensity={0.4}
-                roughness={0.78}
+                color="#2a4d26"
+                emissive="#122810"
+                emissiveIntensity={0.36}
+                roughness={0.82}
               />
             </mesh>
             {/* Upper blocky crown summit */}
-            <mesh position={[0, pk.h + 3, 0]}>
-              <boxGeometry args={[pk.w * 0.42, 6, pk.d * 0.46]} />
+            <mesh position={[0, pk.h + 3, 0]} frustumCulled={false}>
+              <boxGeometry args={[pk.w * 0.44, 6, pk.d * 0.48]} />
               <meshStandardMaterial
-                color="#335b2d"
-                emissive="#173014"
-                emissiveIntensity={0.42}
-                roughness={0.78}
+                color="#31582b"
+                emissive="#152d12"
+                emissiveIntensity={0.38}
+                roughness={0.82}
               />
             </mesh>
           </group>
         ))}
         {/* Faint distant village torch dots nestled at the mountain foothills */}
-        {[-22, 24, 30].map((tx, idx) => (
-          <mesh key={`mt-torch-${idx}`} position={[tx, 4 + idx * 2, 14]} material={resources.glowstoneMat}>
+        {[-52, -18, 22, 58].map((tx, idx) => (
+          <mesh
+            key={`mt-torch-${idx}`}
+            position={[tx, 4 + (idx % 3) * 2, 16]}
+            material={resources.glowstoneMat}
+            frustumCulled={false}
+          >
             <boxGeometry args={[1.1, 1.1, 1.1]} />
           </mesh>
         ))}
@@ -1782,7 +1795,7 @@ const WorldChunk: React.FC<WorldChunkProps> = ({
   const curbCenterX = SIDEWALK_INNER_X + CURB_WIDTH * 0.5; // 8.1
 
   return (
-    <group position={[0, 0, worldZ]}>
+    <group position={[0, 0, worldZ]} frustumCulled={false}>
       {/* Main 4-lane wet Minecraft asphalt road slab with wet-porosity darkened albedo (top exact at Y = 0) */}
       <mesh position={[0, -0.25, 0]} receiveShadow>
         <boxGeometry args={[ROAD_WIDTH, 0.5, CHUNK_LENGTH]} />
@@ -2213,14 +2226,16 @@ const WorldChunk: React.FC<WorldChunkProps> = ({
       />
 
       {/* Realistic 3D wet tapered grass blades strictly on top of Minecraft grass blocks */}
-      <WetGrassField
-        chunkIndex={layout.chunkIndex}
-        worldZ={worldZ}
-        isIntersection={isIntersection}
-        grassBlocks={terrain.grassBlocks}
-        bladeCount={grassBladesPerChunk}
-        carWakeStrength={speedStreaks}
-      />
+      {grassBladesPerChunk > 0 && (
+        <WetGrassField
+          chunkIndex={layout.chunkIndex}
+          worldZ={worldZ}
+          isIntersection={isIntersection}
+          grassBlocks={terrain.grassBlocks}
+          bladeCount={grassBladesPerChunk}
+          carWakeStrength={speedStreaks}
+        />
+      )}
 
       {/* Wooden oak fences with warm Minecraft torches along select roadside grass patches */}
       {terrain.fences.map((fence) => (
@@ -2362,8 +2377,11 @@ const WetReflectorRoad: React.FC<{
   readonly scrollZ: number;
   readonly cameraZ: number;
   readonly previewMode: boolean;
-}> = ({ scrollZ, cameraZ }) => {
+  readonly symmetric360?: boolean;
+}> = ({ scrollZ, cameraZ, previewMode, symmetric360 = false }) => {
   const frame = useCurrentFrame();
+  const roadLength = symmetric360 ? TOTAL_TRACK_LENGTH : REFLECTOR_ROAD_LENGTH;
+  const centerZ = symmetric360 ? 0 : cameraZ - 48;
 
   const puddleRoughnessMap = useMemo(() => createPuddleRoughnessTexture(), []);
   // Pre-bake 12 expanding-in-place ripple byte buffers & upload into ONE persistent DataTexture
@@ -2397,44 +2415,532 @@ const WetReflectorRoad: React.FC<{
 
   // Deterministic in-place expanding ripple animation + 100% world-locked UV (ZERO camera or sideways drift!)
   useLayoutEffect(() => {
-    const roadLockedV = (scrollZ - cameraZ) / REFLECTOR_ROAD_LENGTH;
+    const anchorZ = symmetric360 ? 0 : cameraZ;
+    const roadLockedV = (scrollZ - anchorZ) / roadLength;
+    const puddleRepeatY = roadLength / 24;
+    const rippleRepeatY = roadLength / 8;
     if (puddleRoughnessMap) {
-      puddleRoughnessMap.offset.set(0, roadLockedV * 16);
+      puddleRoughnessMap.repeat.set(2, puddleRepeatY);
+      puddleRoughnessMap.offset.set(0, roadLockedV * puddleRepeatY);
     }
     const phaseIdx = Math.floor(frame / 2) % RAIN_RIPPLE_FRAMES;
     rippleBuffer.set(rippleFrames[phaseIdx]);
-    rippleNormalMap.offset.set(0, roadLockedV * 48);
+    rippleNormalMap.repeat.set(6, rippleRepeatY);
+    rippleNormalMap.offset.set(0, roadLockedV * rippleRepeatY);
     rippleNormalMap.needsUpdate = true;
-  }, [scrollZ, cameraZ, frame, puddleRoughnessMap, rippleFrames, rippleBuffer, rippleNormalMap]);
+  }, [scrollZ, cameraZ, symmetric360, roadLength, frame, previewMode, puddleRoughnessMap, rippleFrames, rippleBuffer, rippleNormalMap]);
 
   return (
     <mesh
-      position={[0, 0.0025, cameraZ - 48]}
+      position={[0, 0.0025, centerZ]}
       rotation={[-Math.PI / 2, 0, 0]}
       receiveShadow
+      frustumCulled={false}
     >
-      <planeGeometry args={[ROAD_WIDTH - 0.16, REFLECTOR_ROAD_LENGTH]} />
-      <MeshReflectorMaterial
-        resolution={512}
-        blur={REFLECTOR_BLUR}
-        mixBlur={1.2}
-        mixStrength={2.2}
-        mirror={0.75}
-        depthScale={0.45}
-        minDepthThreshold={0.4}
-        maxDepthThreshold={1.4}
-        color="#111824"
-        metalness={0.4}
-        roughness={0.35}
-        roughnessMap={puddleRoughnessMap ?? undefined}
-        normalMap={rippleNormalMap ?? undefined}
-        normalScale={REFLECTOR_NORMAL_SCALE}
-        transparent
-        opacity={0.78}
-      />
+      <planeGeometry args={[ROAD_WIDTH - 0.16, roadLength]} />
+      {previewMode ? (
+        <meshStandardMaterial
+          color="#121926"
+          metalness={0.34}
+          roughness={0.34}
+          roughnessMap={puddleRoughnessMap ?? undefined}
+          normalMap={rippleNormalMap ?? undefined}
+          normalScale={REFLECTOR_NORMAL_SCALE}
+          envMapIntensity={0.85}
+          transparent
+          opacity={0.72}
+        />
+      ) : (
+        <MeshReflectorMaterial
+          resolution={512}
+          blur={REFLECTOR_BLUR}
+          mixBlur={1.35}
+          mixStrength={1.55}
+          mirror={0.58}
+          depthScale={0.45}
+          minDepthThreshold={0.4}
+          maxDepthThreshold={1.4}
+          color="#111824"
+          metalness={0.28}
+          roughness={0.42}
+          roughnessMap={puddleRoughnessMap ?? undefined}
+          normalMap={rippleNormalMap ?? undefined}
+          normalScale={REFLECTOR_NORMAL_SCALE}
+          transparent
+          opacity={0.74}
+        />
+      )}
     </mesh>
   );
 };
+
+interface ScaledBoxItem {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly sz: number;
+}
+
+const ScaledBoxBatch: React.FC<{
+  readonly items: readonly ScaledBoxItem[];
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.Material | THREE.Material[];
+}> = React.memo(({ items, geometry, material }) => {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || items.length === 0) return;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      dummy.position.set(it.x, it.y, it.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(it.sx, it.sy, it.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [items]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <instancedMesh
+      key={items.length}
+      ref={meshRef}
+      args={[geometry, material, items.length]}
+      frustumCulled={false}
+    />
+  );
+});
+
+/**
+ * Seamless 360° outer perimeter ground, fully-marked extended main & cross highways,
+ * dense multi-quadrant stepped Minecraft hills/oak forests, and an 8-point closed mountain ring
+ * so 360° orbital shots never reveal void edges or abrupt road/marking cutoffs.
+ */
+const ExtendedPerimeter360: React.FC<{
+  readonly resources: WorldResources;
+}> = React.memo(({ resources }) => {
+  const crossZ = CROSS_STREET_CENTER_Z - INTERSECTION_CHUNK_BASE_Z; // -4.0
+  const crossExtStart = ROAD_HALF_WIDTH + 48; // 55.6m (exact end of WorldChunk cross-road wing)
+  const crossExtEnd = 560;
+  const crossExtLen = crossExtEnd - crossExtStart;
+  const crossExtCenter = (crossExtStart + crossExtEnd) * 0.5;
+  const crossCurbLen = crossExtEnd - GRASS_PLAIN_START_X;
+  const crossCurbCenter = (GRASS_PLAIN_START_X + crossExtEnd) * 0.5;
+  const crossHalf = CROSS_STREET_WIDTH * 0.5;
+
+  const mainExtStart = TOTAL_TRACK_LENGTH * 0.5; // 192m
+  const mainExtEnd = 560;
+  const mainExtLen = mainExtEnd - mainExtStart;
+  const mainExtCenter = (mainExtStart + mainExtEnd) * 0.5;
+  const curbCenterX = SIDEWALK_INNER_X + CURB_WIDTH * 0.5;
+
+  const outerLayout = useMemo(() => {
+    const grassHills: ScaledBoxItem[] = [];
+    const cliffBlocks: ScaledBoxItem[] = [];
+    const oakTrunks: ScaledBoxItem[] = [];
+    const oakCanopies: ScaledBoxItem[] = [];
+    const laneDashes: ScaledBoxItem[] = [];
+
+    // 1. Extended dashed white lane dividers along far +Z / -Z main avenue (|Z| = 196..556)
+    for (const zDir of [-1, 1] as const) {
+      for (let z = 196; z <= 552; z += 8) {
+        laneDashes.push({
+          x: LANE_DIVIDER_LEFT_X,
+          y: 0.005,
+          z: zDir * z,
+          sx: 0.16,
+          sy: 0.01,
+          sz: 3.8,
+        });
+        laneDashes.push({
+          x: LANE_DIVIDER_RIGHT_X,
+          y: 0.005,
+          z: zDir * z,
+          sx: 0.16,
+          sy: 0.01,
+          sz: 3.8,
+        });
+      }
+    }
+
+    // 2. Extended dashed white lane dividers along +X / -X cross-street (|X| = 12..556)
+    for (const xDir of [-1, 1] as const) {
+      for (let x = 14; x <= 552; x += 8) {
+        laneDashes.push({
+          x: xDir * x,
+          y: 0.005,
+          z: crossZ - 3.0,
+          sx: 3.8,
+          sy: 0.01,
+          sz: 0.16,
+        });
+        laneDashes.push({
+          x: xDir * x,
+          y: 0.005,
+          z: crossZ + 3.0,
+          sx: 3.8,
+          sy: 0.01,
+          sz: 0.16,
+        });
+      }
+    }
+
+    // 3. Multi-quadrant stepped Minecraft hills & oak trees surrounding ALL 4 quadrants (±190m)
+    // Uses stepped 8m-16m terraced voxel mesas outside the chunk strip (|X| > 29 or |Z| > 192)
+    // so the world looks lush & continuous to the fog horizon with tiny draw-call overhead.
+    const cell = 12;
+    let seed = 7001;
+    for (let gx = -192; gx <= 192; gx += cell) {
+      for (let gz = -228; gz <= 228; gz += cell) {
+        seed++;
+        const absX = Math.abs(gx);
+        const distCross = Math.abs(gz - crossZ);
+
+        // Keep both asphalt roads + immediate chunk sidewalks completely clear
+        if (absX < 13 || distCross < 11) continue;
+        // Skip interior corridor already populated by WorldChunk voxel hills
+        if (absX <= 29 && Math.abs(gz) <= 188) continue;
+
+        const r1 = seededRandom('outer-h1', seed);
+        const r2 = seededRandom('outer-h2', seed + 17);
+        const edgeDist = Math.min(absX - 13, distCross - 11);
+        const maxH = Math.min(18, Math.floor(2 + edgeDist * 0.11));
+
+        // Deterministic rolling terraced hill blocks
+        const wave =
+          Math.sin(gx * 0.028) * Math.cos(gz * 0.024) +
+          Math.sin((gx + gz) * 0.019) * 0.55 +
+          0.9;
+        const h = Math.max(0, Math.min(maxH, Math.floor(wave * maxH * 0.42)));
+
+        if (h >= 1) {
+          const sx = cell + (r1 > 0.6 ? 2 : 0);
+          const sz = cell + (r2 > 0.6 ? 2 : 0);
+          if (h > 1) {
+            cliffBlocks.push({
+              x: gx,
+              y: (h - 1) * 0.5,
+              z: gz,
+              sx,
+              sy: h - 1,
+              sz,
+            });
+          }
+          grassHills.push({
+            x: gx,
+            y: h - 0.5,
+            z: gz,
+            sx,
+            sy: 1,
+            sz,
+          });
+        }
+
+        // Dense Minecraft Oak trees across outer hills and cross-street flanks
+        if (seededRandom('outer-tree', seed) < 0.44) {
+          const tx = gx + (r1 - 0.5) * 6.5;
+          const tz = gz + (r2 - 0.5) * 6.5;
+          if (Math.abs(tx) < 13 || Math.abs(tz - crossZ) < 11) continue;
+          const trunkH = r1 > 0.45 ? 5 : 4;
+          oakTrunks.push({
+            x: tx,
+            y: h + trunkH * 0.5,
+            z: tz,
+            sx: 1,
+            sy: trunkH,
+            sz: 1,
+          });
+          // Two-tier stepped Minecraft oak leaf canopy
+          oakCanopies.push({
+            x: tx,
+            y: h + trunkH + 0.1,
+            z: tz,
+            sx: 5,
+            sy: 2,
+            sz: 5,
+          });
+          oakCanopies.push({
+            x: tx,
+            y: h + trunkH + 1.8,
+            z: tz,
+            sx: 3,
+            sy: 1.5,
+            sz: 3,
+          });
+        }
+      }
+    }
+
+    return { grassHills, cliffBlocks, oakTrunks, oakCanopies, laneDashes };
+  }, [crossZ]);
+
+  const farAsphaltMat = useMemo(
+    () => (
+      <meshStandardMaterial
+        map={resources.asphaltColor}
+        color="#5a6578"
+        roughness={0.48}
+        metalness={0.12}
+        envMapIntensity={0.45}
+      />
+    ),
+    [resources.asphaltColor],
+  );
+
+  const farCrossAsphaltMat = useMemo(
+    () => (
+      <meshStandardMaterial
+        map={resources.asphaltCrossColor}
+        color="#5a6578"
+        roughness={0.48}
+        metalness={0.12}
+        envMapIntensity={0.45}
+      />
+    ),
+    [resources.asphaltCrossColor],
+  );
+
+  const whitePaintMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        map: resources.lanePaint,
+        color: WORLD_COLORS.laneWhite,
+        roughness: 0.36,
+        metalness: 0.08,
+      }),
+    [resources.lanePaint],
+  );
+
+  useEffect(() => {
+    return () => {
+      whitePaintMat.dispose();
+    };
+  }, [whitePaintMat]);
+
+  return (
+    <group name="minecraft-extended-perimeter-360" frustumCulled={false}>
+      {/* Deep continuous outer Minecraft grass sub-apron (1200m x 1200m) sealing any far horizon seam */}
+      <mesh position={[0, -0.52, 0]} rotation={[-Math.PI / 2, 0, 0]} frustumCulled={false}>
+        <planeGeometry args={[1200, 1200]} />
+        <meshStandardMaterial
+          color="#1c3515"
+          emissive="#0f1f0a"
+          emissiveIntensity={0.3}
+          roughness={0.82}
+          metalness={0.02}
+        />
+      </mesh>
+
+      {/* Outer grass terrain extensions flanking X = +-148.6..+-560 across Z = -560..+560 */}
+      {([-1, 1] as const).map((side) => (
+        <React.Fragment key={`outer-grass-x-${side}`}>
+          <mesh
+            position={[side * ((148.6 + 560) * 0.5), -0.26, (crossZ + crossHalf + 560) * 0.5]}
+            frustumCulled={false}
+          >
+            <boxGeometry args={[560 - 148.6, 0.5, 560 - (crossZ + crossHalf)]} />
+            <meshStandardMaterial
+              map={resources.grassGroundTiled}
+              color="#dcecd4"
+              emissive="#204213"
+              emissiveIntensity={0.36}
+              roughness={0.68}
+              metalness={0.04}
+            />
+          </mesh>
+          <mesh
+            position={[side * ((148.6 + 560) * 0.5), -0.26, (-560 + (crossZ - crossHalf)) * 0.5]}
+            frustumCulled={false}
+          >
+            <boxGeometry args={[560 - 148.6, 0.5, (crossZ - crossHalf) - -560]} />
+            <meshStandardMaterial
+              map={resources.grassGroundTiled}
+              color="#dcecd4"
+              emissive="#204213"
+              emissiveIntensity={0.36}
+              roughness={0.68}
+              metalness={0.04}
+            />
+          </mesh>
+        </React.Fragment>
+      ))}
+
+      {/* Far +Z and -Z main avenue (|Z| = 192..560) with full double-yellow median, white edges & curbs */}
+      {([-1, 1] as const).map((zDir) => (
+        <group key={`main-ext-z-${zDir}`} position={[0, 0, zDir * mainExtCenter]} frustumCulled={false}>
+          <mesh position={[0, -0.25, 0]} frustumCulled={false}>
+            <boxGeometry args={[ROAD_WIDTH, 0.5, mainExtLen]} />
+            {farAsphaltMat}
+          </mesh>
+          {/* Double yellow median lines matching WorldChunk */}
+          {([-0.14, 0.14] as const).map((mx) => (
+            <mesh
+              key={`main-ext-med-${zDir}-${mx}`}
+              position={[mx, 0.004, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              frustumCulled={false}
+            >
+              <planeGeometry args={[0.13, mainExtLen]} />
+              <meshStandardMaterial
+                map={resources.lanePaint}
+                color={WORLD_COLORS.medianYellow}
+                roughness={0.34}
+                metalness={0.08}
+              />
+            </mesh>
+          ))}
+          {([-1, 1] as const).map((xSide) => (
+            <React.Fragment key={`main-ext-side-${zDir}-${xSide}`}>
+              {/* White outer shoulder line */}
+              <mesh
+                position={[xSide * (ROAD_HALF_WIDTH - 0.22), 0.004, 0]}
+                rotation={[-Math.PI / 2, 0, 0]}
+                frustumCulled={false}
+              >
+                <planeGeometry args={[0.14, mainExtLen]} />
+                <meshStandardMaterial
+                  map={resources.lanePaint}
+                  color={WORLD_COLORS.laneWhite}
+                  roughness={0.34}
+                  metalness={0.08}
+                />
+              </mesh>
+              <mesh position={[xSide * curbCenterX, SIDEWALK_HEIGHT * 0.5, 0]} frustumCulled={false}>
+                <boxGeometry args={[CURB_WIDTH, SIDEWALK_HEIGHT, mainExtLen]} />
+                <meshStandardMaterial
+                  map={resources.cobblestoneCurb}
+                  color="#cfd7e6"
+                  emissive="#121722"
+                  emissiveIntensity={0.18}
+                  roughness={0.68}
+                  metalness={0.08}
+                />
+              </mesh>
+              <mesh position={[xSide * GRASS_PLAIN_CENTER_X, -0.25, 0]} frustumCulled={false}>
+                <boxGeometry args={[GRASS_PLAIN_WIDTH, 0.5, mainExtLen]} />
+                <meshStandardMaterial
+                  map={resources.grassGroundTiled}
+                  color="#ecfae4"
+                  emissive="#264d17"
+                  emissiveIntensity={0.38}
+                  roughness={0.66}
+                  metalness={0.04}
+                />
+              </mesh>
+            </React.Fragment>
+          ))}
+        </group>
+      ))}
+
+      {/* Extended cross-street wet asphalt wings (|X| = 55.6..560) with double-yellow median, white edges & curbs */}
+      {([-1, 1] as const).map((side) => (
+        <group key={`cross-ext-${side}`} frustumCulled={false}>
+          <mesh
+            position={[side * crossExtCenter, -0.25, crossZ]}
+            frustumCulled={false}
+          >
+            <boxGeometry args={[crossExtLen, 0.5, CROSS_STREET_WIDTH]} />
+            {farCrossAsphaltMat}
+          </mesh>
+          {([-0.14, 0.14] as const).map((mz) => (
+            <mesh
+              key={`cross-ext-med-${side}-${mz}`}
+              position={[side * crossExtCenter, 0.004, crossZ + mz]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              frustumCulled={false}
+            >
+              <planeGeometry args={[crossExtLen - 2, 0.13]} />
+              <meshStandardMaterial
+                map={resources.lanePaint}
+                color={WORLD_COLORS.medianYellow}
+                roughness={0.34}
+                metalness={0.08}
+              />
+            </mesh>
+          ))}
+          {([-1, 1] as const).map((zSide) => (
+            <React.Fragment key={`cross-curb-${side}-${zSide}`}>
+              {/* White outer shoulder line */}
+              <mesh
+                position={[side * crossCurbCenter, 0.004, crossZ + zSide * (crossHalf - 0.22)]}
+                rotation={[-Math.PI / 2, 0, 0]}
+                frustumCulled={false}
+              >
+                <planeGeometry args={[crossCurbLen, 0.14]} />
+                <meshStandardMaterial
+                  map={resources.lanePaint}
+                  color={WORLD_COLORS.laneWhite}
+                  roughness={0.34}
+                  metalness={0.08}
+                />
+              </mesh>
+              {/* Cobblestone sidewalk curb along entire cross-street */}
+              <mesh
+                position={[side * crossCurbCenter, SIDEWALK_HEIGHT * 0.5, crossZ + zSide * (crossHalf + CURB_WIDTH * 0.5)]}
+                frustumCulled={false}
+              >
+                <boxGeometry args={[crossCurbLen, SIDEWALK_HEIGHT, CURB_WIDTH]} />
+                <meshStandardMaterial
+                  map={resources.cobblestoneCurb}
+                  color="#cfd7e6"
+                  emissive="#121722"
+                  emissiveIntensity={0.18}
+                  roughness={0.68}
+                  metalness={0.08}
+                />
+              </mesh>
+            </React.Fragment>
+          ))}
+        </group>
+      ))}
+
+      {/* Instanced dashed white lane dividers along all 4 extended road corridors */}
+      <ScaledBoxBatch
+        items={outerLayout.laneDashes}
+        geometry={resources.unitCubeGeo}
+        material={whitePaintMat}
+      />
+
+      {/* Stepped outer Minecraft terrain hills & oak trees filling all 4 quadrants to the fog horizon */}
+      <ScaledBoxBatch
+        items={outerLayout.cliffBlocks}
+        geometry={resources.unitCubeGeo}
+        material={resources.stoneBlockMat}
+      />
+      <ScaledBoxBatch
+        items={outerLayout.grassHills}
+        geometry={resources.unitCubeGeo}
+        material={resources.grassBlockMaterials}
+      />
+      <ScaledBoxBatch
+        items={outerLayout.oakTrunks}
+        geometry={resources.unitCubeGeo}
+        material={resources.oakLogMaterials}
+      />
+      <ScaledBoxBatch
+        items={outerLayout.oakCanopies}
+        geometry={resources.unitCubeGeo}
+        material={resources.oakLeavesMat}
+      />
+
+      {/* Closed 8-point 360° Minecraft mountain ring (cardinals + 4 diagonal corners) */}
+      <MinecraftMountainHorizon z={275} rotationY={Math.PI} resources={resources} />
+      <MinecraftMountainHorizon x={-275} z={0} rotationY={Math.PI * 0.5} resources={resources} />
+      <MinecraftMountainHorizon x={275} z={0} rotationY={-Math.PI * 0.5} resources={resources} />
+      <MinecraftMountainHorizon x={-215} z={-215} rotationY={Math.PI * 0.25} resources={resources} />
+      <MinecraftMountainHorizon x={215} z={-215} rotationY={-Math.PI * 0.25} resources={resources} />
+      <MinecraftMountainHorizon x={-215} z={215} rotationY={Math.PI * 0.75} resources={resources} />
+      <MinecraftMountainHorizon x={215} z={215} rotationY={-Math.PI * 0.75} resources={resources} />
+    </group>
+  );
+});
 
 export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
   scrollZ = 0,
@@ -2444,6 +2950,7 @@ export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
   previewMode = false,
   grassBladesPerChunk,
   speedStreaks = 0,
+  symmetric360 = false,
 }) => {
   const frame = useCurrentFrame();
   const resolvedTrafficState = trafficLightState ?? getTrafficLightState(frame);
@@ -2458,7 +2965,7 @@ export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
     };
   }, [resources]);
 
-  // Pool nearest streetlight dynamic pointLights (2 pairs in Studio preview, 3 pairs on final render)
+  // Pool nearest streetlight dynamic pointLights (centered on intersection TKP when symmetric360 is active)
   const pooledLightZs = useMemo(() => {
     const pairCount = previewMode
       ? Math.max(1, POOLED_STREETLIGHT_PAIRS - 1)
@@ -2466,7 +2973,7 @@ export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
     const phase =
       ((scrollZ % STREETLIGHT_SPACING) + STREETLIGHT_SPACING) %
       STREETLIGHT_SPACING;
-    const focusZ = cameraZ - STREETLIGHT_SPACING;
+    const focusZ = symmetric360 ? 0 : cameraZ - STREETLIGHT_SPACING;
     const nearestIndex = Math.round((focusZ - phase) / STREETLIGHT_SPACING);
     const zs: number[] = [];
     const half = Math.floor(pairCount / 2);
@@ -2474,15 +2981,16 @@ export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
       zs.push((nearestIndex + offset) * STREETLIGHT_SPACING + phase);
     }
     return zs;
-  }, [cameraZ, scrollZ, previewMode]);
+  }, [cameraZ, scrollZ, previewMode, symmetric360]);
 
   return (
-    <group name="minecraft-overworld-grass-map">
+    <group name="minecraft-overworld-grass-map" frustumCulled={false}>
       {/* Real-time planar wet asphalt reflector with puddle roughnessMap & deterministic rain ripples */}
       <WetReflectorRoad
         scrollZ={scrollZ}
         cameraZ={cameraZ}
         previewMode={previewMode}
+        symmetric360={symmetric360}
       />
       {/* Pooled dynamic mixed Jakarta streetlights: warm sodium-vapor (#ff9c42) & cool white LED (#d6e8ff) */}
       {pooledLightZs.map((lz, idx) => {
@@ -2510,10 +3018,19 @@ export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
 
       {/* Deterministically wrapped infinite scrolling Minecraft grass-block road & hill chunks */}
       {chunkLayouts.map((layout) => {
-        const { z: wrappedZ, wrapCount } = computeWrappedChunk(
-          layout.baseZ,
-          scrollZ,
-        );
+        let wrappedZ: number;
+        let wrapCount: number;
+        if (symmetric360) {
+          const symFar = -TOTAL_TRACK_LENGTH * 0.5; // -192m
+          const rawZ = layout.baseZ + scrollZ;
+          const shifted = rawZ - symFar;
+          wrapCount = Math.floor(shifted / TOTAL_TRACK_LENGTH);
+          wrappedZ = symFar + (shifted - wrapCount * TOTAL_TRACK_LENGTH);
+        } else {
+          const wrapped = computeWrappedChunk(layout.baseZ, scrollZ);
+          wrappedZ = wrapped.z;
+          wrapCount = wrapped.wrapCount;
+        }
         const isAct1Intersection =
           showIntersection &&
           layout.chunkIndex === INTERSECTION_CHUNK_INDEX &&
@@ -2545,9 +3062,11 @@ export const MinecraftWorld: React.FC<MinecraftWorldProps> = ({
 
       {/* Distant blocky Minecraft grass-capped & stone mountain ridge along the -Z horizon */}
       <MinecraftMountainHorizon
-        z={cameraZ + MONAS_HORIZON_OFFSET_Z}
+        z={(symmetric360 ? -275 : cameraZ + MONAS_HORIZON_OFFSET_Z)}
         resources={resources}
       />
+
+      {symmetric360 && <ExtendedPerimeter360 resources={resources} />}
     </group>
   );
 };

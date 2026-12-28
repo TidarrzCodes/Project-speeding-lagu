@@ -49,25 +49,25 @@ const VOLUMETRIC_FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     // ConeGeometry UV.y = 1.0 at apex (lamp lens), 0.0 at far base
-    float apexFade = smoothstep(1.0, 0.86, vUv.y);
-    float baseFade = smoothstep(0.0, 0.32, vUv.y);
-    float distFade = pow(clamp(vUv.y, 0.0, 1.0), uAttenuation);
+    float apexFade = smoothstep(1.0, 0.78, vUv.y);
+    float baseFade = smoothstep(0.0, 0.44, vUv.y);
+    float distFade = pow(clamp(vUv.y, 0.0, 1.0), uAttenuation + 0.35);
 
-    // Soft Fresnel grazing-angle falloff eliminates hard 2D triangle edges even from bird's-eye views
+    // Extra-soft radial Fresnel falloff eliminates sharp 2D triangle edges from bird's-eye views
     vec3 N = normalize(vNormalView);
     vec3 V = normalize(vViewPos);
     float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-    float fresnel = pow(smoothstep(0.08, 0.95, ndotv), uFresnelPower + 0.85);
+    float fresnel = pow(smoothstep(0.18, 0.98, ndotv), uFresnelPower + 1.65);
 
     // Subtle deterministic rain-mist shimmer moving downward along the beam
     float mist = 0.88 + 0.12 * sin(vUv.y * 18.0 + uTime * 2.2 + vUv.x * 12.566);
 
-    float alpha = apexFade * baseFade * distFade * fresnel * mist * uOpacity;
+    float alpha = apexFade * baseFade * distFade * fresnel * mist * (uOpacity * 0.58);
     if (alpha < 0.002) discard;
 
     // Clamped soft glow to prevent HDR Bloom NaN / black-dot overflow
-    vec3 finalColor = uColor * (0.9 + 0.28 * pow(clamp(vUv.y, 0.0, 1.0), 2.5));
-    gl_FragColor = vec4(finalColor, clamp(alpha, 0.0, 0.55));
+    vec3 finalColor = uColor * (0.85 + 0.2 * pow(clamp(vUv.y, 0.0, 1.0), 2.5));
+    gl_FragColor = vec4(finalColor, clamp(alpha, 0.0, 0.34));
   }
 `;
 
@@ -103,7 +103,7 @@ export const VolumetricCone: React.FC<VolumetricConeProps> = ({
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      toneMapped: false,
+      toneMapped: true,
     });
     return { geometry: geo, material: mat };
   }, [radius, length, fresnelPower, attenuation]);
@@ -121,12 +121,9 @@ export const VolumetricCone: React.FC<VolumetricConeProps> = ({
     material.uniforms.uTime.value = frame / 60;
   }, [material, color, opacity, frame]);
 
-  if (opacity <= 0.002) {
-    return null;
-  }
-
   return (
     <mesh
+      visible={opacity > 0.002}
       position={position}
       rotation={rotation}
       geometry={geometry}

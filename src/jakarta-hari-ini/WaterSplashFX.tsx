@@ -429,12 +429,18 @@ export const TireWaterSpray3Layer: React.FC<TireWaterSpray3LayerProps> = ({
     }
   }, [frame, fps, intensity, activeDroplets, activeMist, res]);
 
-  if (intensity <= 0.02) {
+  if (splashDensity <= 0) {
     return null;
   }
 
   return (
-    <group position={position} rotation={[0, rotationY, 0]} name="tire-water-spray-3layer">
+    <group
+      visible={intensity > 0.02}
+      position={position}
+      rotation={[0, rotationY, 0]}
+      name="tire-water-spray-3layer"
+      frustumCulled={false}
+    >
       {/* Layer A: 4 Curved Lateral Water Sheets slicing puddles outward from each tire */}
       <mesh
         geometry={res.sheetGeo}
@@ -587,6 +593,10 @@ export const MicroCrownSplashes: React.FC<MicroCrownSplashesProps> = ({
       mesh.instanceColor.needsUpdate = true;
     }
   }, [frame, center, area, activeCount, seedTag, res]);
+
+  if (splashDensity <= 0) {
+    return null;
+  }
 
   return (
     <instancedMesh
@@ -767,7 +777,7 @@ export const SlowMoCrashPuddleBurst: React.FC<SlowMoCrashPuddleBurstProps> = ({
     }
   }, [simTime, origin, activeCount, res]);
 
-  if (simTime < 0) {
+  if (simTime < 0 || splashDensity <= 0) {
     return null;
   }
 
